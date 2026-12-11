@@ -114,8 +114,8 @@ def main() -> None:
     p.add_argument("--ckpt-dir", required=True, type=Path, help="Folder with conf.json and model.pth.tar")
     p.add_argument("--config", nargs="+", default=[], help="Our YAMLs and dotlist overrides, as train/evaluate.py")
     p.add_argument("--out", required=True, type=Path, help="Per-sample CSV")
-    p.add_argument("--dates", choices=["repo", "bt"], default="repo")
-    p.add_argument("--batch-size", type=int, default=1)
+    p.add_argument("--dates", choices=["repo", "bt"], default="bt")  # identical per patch (smoke test); bt batches
+    p.add_argument("--batch-size", type=int, default=4)
     p.add_argument("--num-workers", type=int, default=8)
     p.add_argument("--limit", type=int, default=0, help="Only the first N samples (0 = all)")
     p.add_argument("--lpips", action="store_true")

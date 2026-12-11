@@ -12,9 +12,9 @@
 # =============================================================================
 #SBATCH --job-name=eval_unc
 #SBATCH --partition=short
-#SBATCH --cpus-per-task=24
-#SBATCH --mem=48G
-#SBATCH --time=12:00:00
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=16G
+#SBATCH --time=04:00:00
 #SBATCH --output=/scratch/katoch.aa/SAR-Guided-Cloud-Reconstruction/logs/slurm/eval_unc_%j.out
 #SBATCH --error=/scratch/katoch.aa/SAR-Guided-Cloud-Reconstruction/logs/slurm/eval_unc_%j.err
 

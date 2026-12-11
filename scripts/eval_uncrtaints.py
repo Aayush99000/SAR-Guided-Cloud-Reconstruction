@@ -26,6 +26,7 @@ import argparse
 import csv
 import json
 import logging
+import re
 import sys
 import types
 from datetime import date
@@ -74,7 +75,16 @@ def _load_model(ckpt_dir: Path, create_parser, unc_utils, get_model, device):
     config = unc_utils.str2list(config, ["encoder_widths", "decoder_widths", "out_conv"])
     model = get_model(config).to(device)
     state = torch.load(ckpt_dir / "model.pth.tar", map_location=device)["state_dict"]
-    model.load_state_dict(state, strict=True)
+    # The released checkpoints predate their ModuleList refactor: in_block1 -> in_block.0,
+    # out_block1..5 -> out_block.0..4 (same rename as their load_checkpoint, but kept strict).
+    renamed = {}
+    for key, val in state.items():
+        parts = key.split(".")
+        m = re.fullmatch(r"(in_block|out_block)(\d+)", parts[1]) if len(parts) > 1 else None
+        if m:
+            parts[1] = f"{m.group(1)}.{int(m.group(2)) - 1}"
+        renamed[".".join(parts)] = val
+    model.load_state_dict(renamed, strict=True)
     model.eval()
     log.info("Loaded %s (%s, loss %s, T=%s, SAR=%s)", ckpt_dir.name, config.model, config.loss,
              config.input_t, config.use_sar)

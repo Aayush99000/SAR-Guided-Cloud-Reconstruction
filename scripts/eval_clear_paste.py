@@ -101,13 +101,18 @@ def run(bridge, cfg, split: str, protocol: str, args, device) -> Tuple[Path, Dic
     ds = build_dataset(cfg, split=split)
     if args.limit:
         ds = torch.utils.data.Subset(ds, range(min(args.limit, len(ds))))
+    shard = ""
+    if args.shard:
+        k, n = map(int, args.shard.split("/"))
+        ds = torch.utils.data.Subset(ds, range(k * len(ds) // n, (k + 1) * len(ds) // n))
+        shard = f"_shard{k}of{n}"
     loader = DataLoader(ds, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers,
                         pin_memory=True, collate_fn=collate_fn)
     log.info("%s / %s: %d samples", split, protocol, len(ds))
     use_amp = cfg.training.mixed_precision and device.type == "cuda"
     amp_dtype = torch.bfloat16   # as train/evaluate.py
 
-    out_csv = Path(args.out_dir) / f"paste_{split}_{protocol}.csv"
+    out_csv = Path(args.out_dir) / f"paste_{split}_{protocol}{shard}.csv"
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     sums: Dict[str, Dict[str, float]] = {}
     counts: Dict[str, int] = {}
@@ -174,6 +179,8 @@ def main() -> None:
     p.add_argument("--batch-size", type=int, default=16)
     p.add_argument("--num-workers", type=int, default=8)
     p.add_argument("--limit", type=int, default=0, help="first N samples only (smoke test)")
+    p.add_argument("--shard", default="", help="K/N: score only the K-th of N contiguous chunks (0-based), "
+                   "written to paste_<split>_<protocol>_shardKofN.csv; concatenate the chunks afterwards")
     p.add_argument("--lpips", action="store_true")
     p.add_argument("--out-dir", required=True)
     args, overrides = p.parse_known_args()

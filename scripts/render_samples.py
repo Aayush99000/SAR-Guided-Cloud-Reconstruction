@@ -19,8 +19,25 @@ from torch.utils.data import DataLoader, Subset
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from data import build_dataset, collate_fn          # noqa: E402
-from train.evaluate import load_model, save_comparison_strip  # noqa: E402
+from train.evaluate import load_model, save_comparison_strip, _to_uint8, _sar_to_uint8  # noqa: E402
 from utils.metrics import compute_metrics            # noqa: E402
+
+
+def _save_tiles(tile_dir: Path, index: int, batch: dict, i: int, pred, clean, sar) -> None:
+    import numpy as np
+    from PIL import Image
+    tile_dir.mkdir(parents=True, exist_ok=True)
+    rgb = clean[[2, 1, 0]].float().cpu().numpy()
+    stretch = (float(np.percentile(rgb, 1)), float(np.percentile(rgb, 99)))
+    panels = {"target": clean, "pred": pred}
+    if "cloudy_stack" in batch:
+        for t, img in enumerate(batch["cloudy_stack"][i]):
+            panels[f"input{t}"] = img
+    else:
+        panels["input0"] = batch["cloudy"][i]
+    for name, img in panels.items():
+        Image.fromarray(_to_uint8(img, stretch=stretch)).save(tile_dir / f"{index:05d}_{name}.png")
+    Image.fromarray(_sar_to_uint8(sar[:2])).save(tile_dir / f"{index:05d}_sar.png")
 
 
 def main() -> None:
@@ -32,6 +49,9 @@ def main() -> None:
     ap.add_argument("--count", type=int, default=20, help="Evenly spaced samples across the split")
     ap.add_argument("--indices", type=int, nargs="*", default=None, help="Explicit dataset indices")
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--tiles", action="store_true",
+                    help="also save each panel (input dates, SAR, prediction, target) as its own PNG in "
+                         "<out-dir>/tiles, optical panels on the target's colour scale")
     args, overrides = ap.parse_known_args()
 
     root = Path(__file__).resolve().parent.parent / "configs"
@@ -69,6 +89,8 @@ def main() -> None:
                     psnr_val=m["psnr"], ssim_val=m["ssim"], sam_val=m["sam"],
                     coverage=meta.get("cloud_coverage"),
                 )
+                if args.tiles:
+                    _save_tiles(out_dir / "tiles", idx[k], batch, i, pred[i], x_0[i], sar[i])
                 dates = f"inputs {meta.get('input_dates')} -> target {meta.get('target_date')}" if "target_date" in meta else ""
                 print(f"{name}  PSNR={m['psnr']:.2f}  SSIM={m['ssim']:.3f}  {meta.get('patch_id', '')}  {dates}", flush=True)
                 k += 1

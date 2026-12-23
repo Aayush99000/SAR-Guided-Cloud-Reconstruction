@@ -37,7 +37,19 @@ def _save_tiles(tile_dir: Path, index: int, batch: dict, i: int, pred, clean, sa
         panels["input0"] = batch["cloudy"][i]
     for name, img in panels.items():
         Image.fromarray(_to_uint8(img, stretch=stretch)).save(tile_dir / f"{index:05d}_{name}.png")
+        if name.startswith("input"):
+            # Thick cloud lies far above the target's range and clips to flat
+            # white there.  Raising only the top of the scale to the input's own
+            # 99th percentile keeps the cloud's texture; keeping the target's
+            # floor keeps a narrow cloud-only range from tinting the cloud.
+            top = float(np.percentile(img[[2, 1, 0]].float().cpu().numpy(), 99))
+            own = (stretch[0], max(stretch[1], top))
+            Image.fromarray(_to_uint8(img, stretch=own)).save(tile_dir / f"{index:05d}_{name}_own.png")
     Image.fromarray(_sar_to_uint8(sar[:2])).save(tile_dir / f"{index:05d}_sar.png")
+    if "input_masks" in batch:
+        cover = batch["input_masks"][i].float().mean(dim=(1, 2, 3)).tolist()
+        (tile_dir / f"{index:05d}_cloud_cover.txt").write_text(
+            " ".join(f"{c:.3f}" for c in cover) + "\n")
 
 
 def main() -> None:
@@ -51,7 +63,9 @@ def main() -> None:
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--tiles", action="store_true",
                     help="also save each panel (input dates, SAR, prediction, target) as its own PNG in "
-                         "<out-dir>/tiles, optical panels on the target's colour scale")
+                         "<out-dir>/tiles, optical panels on the target's colour scale; "
+                         "each input date also on its own scale (*_own.png), with its "
+                         "cloud cover in <idx>_cloud_cover.txt")
     args, overrides = ap.parse_known_args()
 
     root = Path(__file__).resolve().parent.parent / "configs"

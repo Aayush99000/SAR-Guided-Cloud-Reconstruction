@@ -38,6 +38,7 @@ from omegaconf import OmegaConf
 from torch.utils.data import DataLoader
 
 from data import build_dataset, collate_fn
+from train.evaluate import _to_uint8
 from utils.metrics import per_sample_metrics
 
 log = logging.getLogger(__name__)
@@ -106,6 +107,16 @@ def _dates(metadata, mode: str, device) -> torch.Tensor:
     return torch.stack((torch.tensor(s1_col), torch.tensor(s2_col))).float().mean(dim=0).to(device)
 
 
+def _save_tiles(tile_dir: Path, index: int, name: str, pred: torch.Tensor, clean: torch.Tensor) -> None:
+    """Prediction and target on the target's colour scale, as render_samples.py --tiles saves ours."""
+    from PIL import Image
+    tile_dir.mkdir(parents=True, exist_ok=True)
+    rgb = clean[[2, 1, 0]].float().cpu().numpy()
+    stretch = (float(np.percentile(rgb, 1)), float(np.percentile(rgb, 99)))
+    Image.fromarray(_to_uint8(pred, stretch=stretch)).save(tile_dir / f"{index:05d}_{name}.png")
+    Image.fromarray(_to_uint8(clean, stretch=stretch)).save(tile_dir / f"{index:05d}_target.png")
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)-8s  %(name)s — %(message)s",
                         datefmt="%H:%M:%S")
@@ -119,6 +130,11 @@ def main() -> None:
     p.add_argument("--num-workers", type=int, default=8)
     p.add_argument("--limit", type=int, default=0, help="Only the first N samples (0 = all)")
     p.add_argument("--lpips", action="store_true")
+    p.add_argument("--indices", type=int, nargs="+", default=None,
+                   help="Only these test indices (render_samples.py --indices numbering)")
+    p.add_argument("--tiles-dir", type=Path, default=None,
+                   help="Also save each prediction as <idx>_<ckpt name>.png and the target as "
+                        "<idx>_target.png, on the target's colour scale (B4 B3 B2)")
     args = p.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -134,8 +150,9 @@ def main() -> None:
     model, config = _load_model(args.ckpt_dir, create_parser, unc_utils, get_model, device)
 
     ds = build_dataset(cfg, split="test")
-    if args.limit:
-        ds = torch.utils.data.Subset(ds, range(min(args.limit, len(ds))))
+    idx = args.indices or list(range(min(args.limit, len(ds)) if args.limit else len(ds)))
+    if len(idx) < len(ds):
+        ds = torch.utils.data.Subset(ds, idx)
     loader = DataLoader(ds, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers,
                         collate_fn=collate_fn)
     log.info("Test set: %d samples, dates mode %s, device %s", len(ds), args.dates, device)
@@ -160,6 +177,9 @@ def main() -> None:
 
             ours = per_sample_metrics(pred[:, OUR_BANDS], clean[:, OUR_BANDS], cloud_mask, use_lpips=args.lpips)
             for b, m in enumerate(ours):
+                if args.tiles_dir:
+                    _save_tiles(args.tiles_dir, idx[len(records)], args.ckpt_dir.name,
+                                pred[b, OUR_BANDS], clean[b, OUR_BANDS])
                 full = img_metrics(clean[b:b + 1], pred[b:b + 1])     # their call: (1, 13, H, W) each
                 meta = batch["metadata"][b]
                 rec = {"patch_id": meta["patch_id"], "nfe": 1, "cloud_coverage": meta["cloud_coverage"],

@@ -13,12 +13,10 @@ U-TAE~\cite{garnot2021utae}, designed to segment satellite image time series, co
 U-TILISE~\cite{stucker2023utilise} maps a cloudy sequence to a clear one, and UnCRtainTS~\cite{ebel2023uncrtaints} encodes each date with MBConv blocks, aggregates the dates with lightweight temporal attention~\cite{garnot2020ltae} computed on a $32{\times}32$ max-pooled map and upsampled, and predicts a per-pixel variance alongside the image; neither model receives cloud masks.
 Temporal attention with day-of-year encodings goes back to pixel-set encoders for crop classification~\cite{garnot2020psetae}.
 Our fusion differs in three ways: it attends at every pixel at three scales, it is biased by each date's local clear fraction from the cloud mask, and it can attend to a null token.
-Operational compositing picks, per pixel, the best clear observation by cloud, date and other scores~\cite{griffiths2013bap,white2014bap}; our attention is a learned, SAR-informed version of this choice.
+Operational compositing picks, per pixel, the best clear observation by cloud, date and other scores~\cite{griffiths2013bap,white2014bap}; our attention learns a similar per-pixel choice, and we compare it with a nearest-in-time clear-pixel composite (\cref{tab:main}).
 
 \paragraph{Diffusion and bridges.}
-Diffusion~\cite{ho2020ddpm} and bridge models (I$^2$SB~\cite{liu2023i2sb}, DDBM~\cite{zhou2024ddbm}) generate or restore images along stochastic paths; DiffCR~\cite{zou2024diffcr}, EMRDM~\cite{liu2025emrdm} and SeqDMs~\cite{zhao2023seqdms} apply them to cloud removal, the last with SAR image sequences.
-Our noise-free bridge acts as a one-step regressor (\cref{sec:bridge}), like InDI~\cite{delbracio2023indi} and cold diffusion~\cite{bansal2023cold} at one step, so we make no generative claims.
+Diffusion~\cite{ho2020ddpm} and bridge models~\cite{liu2023i2sb,zhou2024ddbm} restore images along stochastic paths, and DiffCR~\cite{zou2024diffcr}, EMRDM~\cite{liu2025emrdm} and SeqDMs~\cite{zhao2023seqdms} (with SAR sequences) apply them to cloud removal; our noise-free bridge acts as a one-step regressor (\cref{sec:bridge}), like InDI~\cite{delbracio2023indi} and cold diffusion~\cite{bansal2023cold} at one step.
 
 \paragraph{Evaluation.}
-Any reconstruction trades distortion against perceptual quality~\cite{blau2018perception}, so we report LPIPS~\cite{zhang2018lpips} next to PSNR, SSIM~\cite{wang2004ssim} and spectral angle~\cite{kruse1993sam}.
-Cloud removal papers usually report means over patches; we also stratify by the information the inputs carry and resample regions, because patches within a region are not independent.
+As reconstructions trade distortion against perceptual quality~\cite{blau2018perception}, we report LPIPS~\cite{zhang2018lpips} next to PSNR, SSIM~\cite{wang2004ssim} and spectral angle~\cite{kruse1993sam}; and where cloud removal papers report patch means, we stratify by what the inputs show and resample regions.

@@ -1,13 +1,7 @@
 \begin{figure*}[t]
   \centering
-  \resizebox{\textwidth}{!}{\input{figures/method}}
-  \caption{\textbf{Overview.}
-  A cloud-aware composite $x_1$ of the three input dates is the start of a deterministic bridge to the clear target $x_0$.
-  The network is a U-Net whose encoder fuses SAR features by channel cross-attention (S) at every level.
-  At the three finest levels, temporal fusion (T) attends, at every pixel, over features of each input date.
-  These features come from a shared date encoder that sees the date's image, cloud mask, SAR and offset to the target date.
-  The bridge time and the target's day of year condition every NAFBlock.
-  Date features are computed once per sample.}
+  \resizebox{0.9\textwidth}{!}{\input{figures/method}}
+  \caption{\textbf{Overview.} A U-Net restores the clear target $x_0$ from the cloud-aware composite $x_1$, fusing SAR by channel cross-attention (S) at every encoder level and, at the three finest, attending at every pixel over the features of each input date (T), which a shared date encoder computes from the date's image, cloud mask, SAR and offset to the target.}
   \label{fig:method}
 \end{figure*}
 
@@ -15,7 +9,7 @@
 \label{sec:intro}
 
 Optical satellites such as Sentinel-2~\cite{drusch2012sentinel2} revisit every location every few days, but on a typical day roughly two thirds of the globe lies under cloud~\cite{king2013clouds}.
-Monitoring crops, forests and floods needs the surface at particular dates, so the gaps must be filled.
+Monitoring crops and forests needs the surface at particular dates, so the gaps must be filled.
 Two sources of evidence help.
 Synthetic aperture radar (SAR) from Sentinel-1~\cite{torres2012sentinel1} sees through cloud, but measures surface structure and moisture rather than reflectance, and is speckled.
 Other optical dates show the true reflectance, but the surface may have changed between those dates and the target date.
@@ -27,16 +21,15 @@ We ask two questions.
 \emph{How should such a network use the individual dates?}
 And \emph{what does the standard benchmark actually measure?}
 
-For the first, we give a SAR--optical restoration network that sees a composite a temporal branch: a shared encoder reads each date with its cloud mask, SAR and offset from the target date, and per-pixel attention fuses the dates at three scales (\cref{fig:method}), biased by each date's local clear fraction and with a null token for pixels cloudy on every date.
+For the first, we add a temporal branch to a SAR--optical restoration network that sees a composite: a shared encoder reads each date with its cloud mask, SAR and offset from the target date, and per-pixel attention fuses the dates at three scales (\cref{fig:method}), biased by each date's local clear fraction and with a null token for pixels cloudy on every date.
 A controlled ablation separates having the dates from how they are fused.
 
 For the second, we re-implemented the benchmark's test sampling and found that it can hand the model its target as an input, that its choice of target depends on the CPU, that all its inputs are January--February acquisitions while many targets are not, and that inputs often show snow that targets do not (\cref{sec:protocol}).
-Results from different papers on this benchmark are therefore comparable only if they share their test samples.
-We therefore evaluate under a protocol that excludes the target, freezes the test dates, re-runs every baseline on exactly our samples, stratifies results by the temporal gap to the target, and resamples regions rather than patches.
+Results from different papers on this benchmark are comparable only if they share their test samples, so we evaluate under a protocol that excludes the target, freezes the test dates, re-runs every baseline on exactly our samples, stratifies results by the temporal gap to the target, and resamples regions rather than patches.
 
 Our contributions are:
 \begin{itemize}
-\item \textbf{Cloud-aware temporal attention} for a SAR--optical restoration network. It improves the same backbone fed a single composite by 1.8\dB PSNR on all 13 test ROIs (1.0\dB under a best-validation checkpoint rule), and beats stacking the same dates as channels by 1.1\dB, most for targets with a nearby input.
-\item \textbf{An audit of the SEN12MS-CR-TS test protocol}, with six findings that change what results mean, and a frozen list of test dates that makes results comparable.
-\item \textbf{A controlled comparison} with the released UnCRtainTS and U-TAE models on identical samples, stratified by temporal gap, by the share of each patch that no input observes, and by snow. Our model ties UnCRtainTS overall. It leads on targets more than 60 days from every input, also without snow, while near in time neither model is reliably better; one snowy ROI, where our networks erase snow that UnCRtainTS keeps, decides the overall mean.
+\item \textbf{Cloud-aware temporal attention} for a SAR--optical restoration network. It improves the same backbone fed a single composite by 1.8\dB PSNR on all 13 test ROIs (1.0\dB under a best-validation checkpoint rule). Against stacking the same dates as channels it gains 2.2\dB for targets with an input within 60 days and loses 1.0\dB for farther ones (one seed).
+\item \textbf{An audit of the SEN12MS-CR-TS test protocol}, with six findings that change what results mean, and a frozen list of test dates that makes results comparable across papers.
+\item \textbf{A controlled comparison} with the released UnCRtainTS and U-TAE models on identical samples, stratified by temporal gap, by the share of each patch that no input observes, and by snow. Our model ties UnCRtainTS overall and leads on distant targets, a lead that the single-composite network largely shares; one snowy ROI decides the overall mean.
 \end{itemize}

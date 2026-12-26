@@ -6,7 +6,7 @@ For one location we observe $T{=}3$ input dates, ordered in time (\cref{sec:prot
 Date $k$ has a Sentinel-2 image $x^k\in[0,1]^{4\times H\times W}$, a binary cloud mask $m^k$, a Sentinel-1 image $s^k\in[0,1]^{2\times H\times W}$ (VV, VH) and a signed offset $\Delta d_k$ from the target date, in years.
 The optical bands are B2, B3, B4 and B8, the four bands at 10\,m resolution.
 The goal is the target image $x_0$, observed on a different date $d^\ast$ with day of year $\mathrm{doy}^\ast$.
-The target's own SAR is not used.
+As in UnCRtainTS, the target's own SAR is not used, so no acquisition on the target date is needed; in a preliminary single-composite run on an earlier split, adding it changed PSNR by $-0.01$\dB on the ROIs not duplicated in training.
 
 \subsection{Composite and bridge}
 \label{sec:bridge}
@@ -25,16 +25,10 @@ This is the straight path of flow matching and rectified flow~\cite{lipman2023fl
 A network $f_\theta$ predicts the clear image, $\hat x_0=f_\theta(x_t,t,c)$, given the conditioning $c$: the composite, SAR, $M$, the input series and $\mathrm{doy}^\ast$.
 During training $t\sim\mathcal U[0.02,1]$.
 
-\paragraph{Sampling.}
-With $N$ steps on the grid $t_i=1-i/N$, we start at $x=x_1$ and iterate $x\leftarrow(1-r_i)\,\hat x_0+r_i\,x$ with $r_i=\alpha_{t_{i+1}}/\alpha_{t_i}$; the last step has $r=0$ and returns $\hat x_0$, clipped to $[0,1]$.
-We use $N{=}3$ unless stated otherwise.
-
-\paragraph{What the bridge does and does not do.}
-No noise is added, and $x_1$ is itself an input of the network.
-For any $t<1$ the target is therefore determined by the inputs, $x_0=(x_t-\alpha_t x_1)/(1-\alpha_t)$, and only the first step, at $t{=}1$, has to infer anything.
-Later steps can only re-estimate the same $\hat x_0$: one, three and ten steps score 29.07, 29.10 and 28.83\dB (seed 42), so the gains we report come from the architecture, conditioning and loss, not from iterative sampling.
-At inference the model is thus a single forward pass that regresses $x_0$, trained with the loss of \cref{sec:loss}; it is not a sampler of the posterior and gives one answer per input.
-We keep the bridge formulation because it is how all our networks were trained.
+\paragraph{Sampling, and what the bridge does not do.}
+With $N$ steps on the grid $t_i=1-i/N$ we start at $x=x_1$ and iterate $x\leftarrow(1-r_i)\,\hat x_0+r_i\,x$ with $r_i=\alpha_{t_{i+1}}/\alpha_{t_i}$, returning the last $\hat x_0$ clipped to $[0,1]$; we use $N{=}3$.
+As no noise is added and $x_1$ is an input, $x_0=(x_t-\alpha_t x_1)/(1-\alpha_t)$ for any $t<1$, so only the first step infers anything: one, three and ten steps score 29.07, 29.10 and 28.83\dB (seed 42).
+At inference the model is a single forward pass that regresses $x_0$, not a posterior sampler; we keep the bridge only because all our networks were trained with it.
 
 \subsection{Network}
 \label{sec:denoiser}
@@ -65,10 +59,10 @@ Here $c^k_\ell(p)$ is the fraction of clear pixels of date $k$ in the cell that 
 A fully cloudy date thus receives a logit penalty of $-9.2$: it is strongly down-weighted but not excluded.
 The always-present null token $(k_\varnothing, v_\varnothing)$ lets a pixel draw on no date, \eg when every date is cloudy there, and fall back on SAR and the composite.
 Attention has one, two and four heads of width $d{=}64$ at the three levels.
-$W_o$, $k_\varnothing$, $v_\varnothing$ and $W_e$ are initialised to zero, so training starts from the single-composite model.
+$W_o$, $k_\varnothing$, $v_\varnothing$ and $W_e$ are initialised to zero, so at initialisation the temporal branch adds nothing and the network computes what the single-composite architecture computes (no weights are copied).
 
 \paragraph{Target-date conditioning.}
-Surface appearance depends on the time of year; the network sees the location only through the images, so the day of year alone does not give it the season.
+The network sees the location only through the images, so the day of year alone does not give it the season.
 We embed $\mathrm{doy}^\ast$ with sines and cosines of four harmonics and an MLP whose last layer starts at zero, and add the result to $\psi(t)$ to form $e$.
 The target day of year also enters the date encoder through $\phi$, so every date feature knows how far, and at which time of year, the target lies.
 The baselines we compare with are not given the target date (\cref{sec:setup}).
@@ -82,4 +76,4 @@ We weight the loss towards the former, to stop the network from learning only to
 \end{equation}
 over bands and pixels $\Omega$, with $W=\alpha\tilde M+(1-\alpha)(1-\tilde M)$, $\alpha=0.8$, and $\tilde M$ the mask $M$ blurred by a Gaussian with $\sigma{=}3$ pixels.
 LPIPS~\cite{zhang2018lpips} uses the AlexNet backbone on the bands (B2, B3, B4), scaled to $[-1,1]$, with $\lambda=0.1$.
-These enter the network in blue--green--red order, the reverse of the RGB order LPIPS was trained on; we keep this order in training so that all runs share one loss, and evaluate LPIPS in RGB order (\cref{sec:setup}).
+(Training feeds them in B2--B3--B4 order, as all our runs did; evaluation uses RGB order, \cref{sec:setup}.)

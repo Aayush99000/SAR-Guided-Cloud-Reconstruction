@@ -1,10 +1,10 @@
 \begin{abstract}
 Clouds interrupt optical satellite time series, and recent models fill them by combining several cloudy Sentinel-2 dates with cloud-penetrating Sentinel-1 radar.
 We ask how such a model should use the cloudy dates, and what the standard benchmark for the task measures.
-We give a SAR--optical restoration network for the four 10\,m bands a shared per-date encoder and per-pixel attention over dates, biased by where each date is cloudy.
-On SEN12MS-CR-TS this adds 1.8\dB PSNR (95\% interval 1.2 to 2.3) to the same backbone fed a composite of the dates, on all 13 test regions.
-The benchmark's standard sampling, however, makes the target one of the inputs for 32\% of test patches, breaks ties among equally clear targets (85\% of patches) with a CPU-dependent sort, and takes all inputs from January and February: a third of the targets lie more than 60 days from every input, and on 12\% of patches the inputs show snow that the targets do not.
+We add a shared per-date encoder and per-pixel attention over the dates, biased by where each date is cloudy, to a SAR--optical restoration network for the four 10\,m bands that otherwise sees one composite of the dates.
+On SEN12MS-CR-TS this adds 1.8\dB PSNR (95\% interval 1.2 to 2.3) on all 13 test regions; against stacking the same dates as input channels, attention gains 2.2\dB when an input lies within 60 days of the target and loses 1.0\dB beyond.
+The benchmark's standard sampling, however, makes the target one of the inputs for 32\% of test patches, breaks ties among equally clear targets (85\% of patches) with a CPU-dependent sort, and takes all inputs from January and February: a third of the targets lie more than 60 days from every input, and on 12\% of patches the inputs show snow, which only 1\% of targets do.
 Under a protocol that excludes the target and re-runs the released baselines on identical, frozen samples, our model ties UnCRtainTS overall ($+0.5$\dB, interval $-1.3$ to $+2.4$).
-It leads by 3.2\dB on targets more than 60 days away (7 of 11 regions), also without snow, and its overall mean rests on one snowy region where it erases snow that UnCRtainTS keeps.
-We release the frozen test dates.
+It leads by 3.2\dB on targets more than 60 days from every input, but the same backbone without the dates already leads there by 1.7\dB, and the overall mean rests on one snowy region where our networks erase snow that UnCRtainTS keeps.
+We release the frozen test dates and per-patch scores.
 \end{abstract}

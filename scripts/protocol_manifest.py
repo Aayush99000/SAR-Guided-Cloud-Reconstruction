@@ -11,18 +11,22 @@ different CPUs, so the manifest, once written, is the protocol (the dataset
 reads it through data.ts.test_selection_manifest).  To write it afresh, pass
 data.ts.test_selection_manifest=null.
 
-With --baselines it also scores two reconstructions that need no model, with
-the same metric code as train/evaluate.py:
-  composite     the cloud-aware composite x_1 that the bridge starts from
-  least_cloudy  the input date with the lowest cloud cover
+With --baselines it also scores reconstructions that need no model, with the
+same metric code as train/evaluate.py (--baselines NAME ... scores a subset):
+  composite      the cloud-aware composite x_1 that the bridge starts from
+                 (each pixel from the least cloudy input in which it is clear)
+  least_cloudy   the input date with the lowest cloud cover
+  nearest_clear  each pixel from the input nearest in time to the target in
+                 which it is clear, a best-available-pixel composite ranked by
+                 date; pixels cloudy in every input take the per-band median of
+                 the patch's filled pixels (the input mean if none is clear)
 
     PYTHONPATH=. python scripts/protocol_manifest.py --config configs/sen12mscrts.yaml \\
         --out-dir outputs/eval --baselines
 
 Outputs (under --out-dir):
   protocol/test_manifest.csv
-  trivial_composite/<protocol>/test_metrics.csv
-  trivial_least_cloudy/<protocol>/test_metrics.csv
+  trivial_<name>/<protocol>/test_metrics.csv
 """
 from __future__ import annotations
 
@@ -39,6 +43,22 @@ from data.sen12mscrts_dataset import SEN12MSCRTSDataset
 from utils.metrics import per_sample_metrics
 
 PROTOCOLS = {"ours": True, "uncrtaints": False}   # protocol -> exclude_target_from_inputs
+BASELINES = ("composite", "least_cloudy", "nearest_clear")
+
+
+def nearest_clear(s) -> torch.Tensor:
+    """Per pixel, the clear value from the input closest in time to the target;
+    pixels clear in no input get the per-band median of the filled ones."""
+    stack, clear = s["cloudy_stack"], s["input_masks"][:, 0] < 0.5       # (T,C,H,W), (T,H,W)
+    out = stack.mean(0)
+    filled = torch.zeros_like(clear[0])
+    for k in torch.argsort(s["input_dt"].abs(), stable=True).tolist():
+        take = clear[k] & ~filled
+        out[:, take] = stack[k][:, take]
+        filled |= take
+    if filled.any() and not filled.all():
+        out[:, ~filled] = out[:, filled].median(dim=1).values[:, None]
+    return out
 
 
 def load_cfg(configs):
@@ -93,16 +113,19 @@ def write_csv(path: Path, rows):
     print(f"wrote {len(rows)} rows to {path}")
 
 
-def score_baselines(ds: SEN12MSCRTSDataset, protocol: str, out_dir: Path, workers: int, limit: int | None):
+def score_baselines(ds: SEN12MSCRTSDataset, protocol: str, out_dir: Path, workers: int, limit: int | None,
+                    names=BASELINES):
     n = len(ds) if limit is None else min(limit, len(ds))
     loader = torch.utils.data.DataLoader(
         torch.utils.data.Subset(ds, range(n)), batch_size=1, num_workers=workers,
         collate_fn=lambda b: b[0])
-    recs = {"composite": [], "least_cloudy": []}
+    recs = {name: [] for name in names}
     for i, s in enumerate(loader):
         meta = s["metadata"]
         k = int(s["input_masks"].flatten(1).mean(1).argmin())   # least-cloudy input (cover = mask mean)
-        preds = {"composite": s["cloudy"], "least_cloudy": s["cloudy_stack"][k]}
+        make = {"composite": lambda: s["cloudy"], "least_cloudy": lambda: s["cloudy_stack"][k],
+                "nearest_clear": lambda: nearest_clear(s)}
+        preds = {name: make[name]() for name in names}
         target, mask = s["clean"][None], s["cloud_mask"][None]
         base = {"patch_id": meta["patch_id"], "cloud_coverage": meta["cloud_coverage"],
                 "season": meta["season"], "roi": f"{meta['region']}/{meta['roi']}/{meta['tile']}"}
@@ -119,7 +142,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", nargs="+", default=["configs/sen12mscrts.yaml"])
     p.add_argument("--out-dir", type=Path, default=Path("outputs/eval"))
-    p.add_argument("--baselines", action="store_true", help="also score the composite and least-cloudy input")
+    p.add_argument("--baselines", nargs="*", choices=BASELINES, default=None,
+                   help="also score trivial baselines (all of them if no names are given)")
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--limit", type=int, default=None, help="score only the first N patches (smoke test)")
     args = p.parse_args()
@@ -129,8 +153,9 @@ def main():
         cfg = load_cfg(args.config + [f"data.ts.exclude_target_from_inputs={str(exclude).lower()}"])
         ds = SEN12MSCRTSDataset.from_config(cfg, split="test")
         rows += list(manifest_rows(ds, protocol))
-        if args.baselines:
-            score_baselines(ds, protocol, args.out_dir, args.workers, args.limit)
+        if args.baselines is not None:
+            score_baselines(ds, protocol, args.out_dir, args.workers, args.limit,
+                            tuple(args.baselines) or BASELINES)
     write_csv(args.out_dir / "protocol" / "test_manifest.csv", rows)
 
 

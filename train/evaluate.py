@@ -549,6 +549,9 @@ def evaluate(cfg, args: argparse.Namespace) -> None:
     test_ds = build_dataset(cfg, split="test")
     if args.limit:
         test_ds = torch.utils.data.Subset(test_ds, range(min(args.limit, len(test_ds))))
+    if args.shard:
+        k, n = (int(x) for x in args.shard.split("/"))
+        test_ds = torch.utils.data.Subset(test_ds, range(k, len(test_ds), n))
     test_loader = DataLoader(
         test_ds,
         batch_size=args.batch_size or cfg.training.batch_size,
@@ -727,6 +730,10 @@ def _parse_args() -> Tuple[argparse.Namespace, List[str]]:
     parser.add_argument(
         "--limit", type=int, default=0, metavar="N",
         help="Score only the first N test samples (smoke test)",
+    )
+    parser.add_argument(
+        "--shard", default=None, metavar="K/N",
+        help="Score only samples K, K+N, K+2N, ... (split a CPU run across jobs)",
     )
     parser.add_argument(
         "--probe", nargs="*", default=[], choices=["no_bias", "no_null", "sar_mean"],

@@ -189,6 +189,9 @@ class TemporalEncoder(nn.Module):
 #   "no_bias"  drop the log clear-fraction bias from the attention logits
 #   "no_null"  remove the null token from the softmax
 PROBES: set = set()
+# Attention record for scripts/attention_stats.py: when a list, every fusion call
+# appends its head-averaged weights over the T dates and the null token, (B, T+1, H, W)
+RECORD: list | None = None
 
 
 class TemporalFusion(nn.Module):
@@ -228,6 +231,8 @@ class TemporalFusion(nn.Module):
             return h + self.proj((w[:, :, :, None] * v).sum(1).reshape(B, C, H, W))
         null = (q[:, 0] * self.null_k.to(q.dtype)[None, :, :, None, None]).sum(2) * scale   # (B, nh, H, W)
         w = torch.cat([logits, null[:, None]], dim=1).float().softmax(dim=1).to(v.dtype)    # (B, T+1, nh, H, W)
+        if RECORD is not None:
+            RECORD.append(w.detach().float().mean(2))
         null_v = self.null_v[None] + self.null_v_cond(cond.float()).view(B, nh, d)      # (B, nh, d)
         out = (w[:, :T, :, None] * v).sum(1) + w[:, T, :, None] * null_v.to(v.dtype)[:, :, :, None, None]
         return h + self.proj(out.reshape(B, C, H, W))

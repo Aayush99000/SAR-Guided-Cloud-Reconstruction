@@ -23,9 +23,8 @@ from PIL import Image  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 # test index -> row label; ours is the seed-1 epoch-100 checkpoint that rendered the tiles
 # label: ROI and the gap from the target to the nearest input date
-ROWS = [(1364, "E. Asia 73\ngap 15 d"), (3406, "Europe 63\ngap 145 d"), (12, "Africa 140\ngap 160 d"),
-        (393, "Africa 32\ngap 10 d\n(failure)")]
-COLS = ["Input $t_1$", "Input $t_2$", "Input $t_3$", "SAR (VV, VH)", "UnCRtainTS", "Ours", "Target"]
+ROWS = [(1364, "Australia 73\ngap 15 d"), (3406, "Europe 63\ngap 145 d"), (393, "Africa 32\ngap 10 d\n(failure)")]
+COLS = ["Input $t_1$", "Input $t_2$", "Input $t_3$", "SAR of $t_1$", "UnCRtainTS", "Ours", "Target"]
 
 
 def find(dirs: list[Path], name: str) -> Path:
@@ -46,7 +45,7 @@ def main() -> None:
     unc = pd.read_csv(ROOT / "results/uncrtaints_diagonal_1/ours/test_metrics.csv")
 
     plt.rcParams.update({"font.family": "serif", "font.size": 7, "mathtext.fontset": "dejavuserif"})
-    fig, axes = plt.subplots(len(ROWS), len(COLS), figsize=(6.9, 4.25),
+    fig, axes = plt.subplots(len(ROWS), len(COLS), figsize=(6.9, 3.2),
                              gridspec_kw={"wspace": 0.03, "hspace": 0.05})
     for r, (idx, label) in enumerate(ROWS):
         cover = [float(c) for c in find(a.tiles, f"{idx:05d}_cloud_cover.txt").read_text().split()]

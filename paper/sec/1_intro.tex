@@ -1,0 +1,35 @@
+\section{Introduction}
+\label{sec:intro}
+
+Optical satellites such as Sentinel-2~\cite{drusch2012sentinel2} revisit every location every few days, but on a typical day roughly two thirds of the globe lies under cloud~\cite{king2013clouds}.
+Cloud removal fills in the hidden surface so that time series stay usable for monitoring crops, forests and floods.
+Two sources of evidence help.
+Synthetic aperture radar (SAR) from Sentinel-1~\cite{torres2012sentinel1} sees through cloud, but measures surface structure and moisture rather than colour, and is speckled.
+Other optical dates show the true colours, but the surface may have changed between those dates and the target date.
+
+Multi-temporal methods such as STGAN~\cite{sarukkai2020stgan}, U-TAE~\cite{garnot2021utae} and UnCRtainTS~\cite{ebel2023uncrtaints} fuse a short series of cloudy dates, optionally with SAR.
+They are trained to regress the clear image, so under heavy cloud they tend to predict the mean of the plausible images, which looks blurry.
+Generative models avoid this.
+DB-CR~\cite{hu2025dbcr} learns a diffusion bridge from the cloudy image to the clear one and fuses SAR features by attention.
+It produces sharp reconstructions on single-date benchmarks, but it uses only one optical date.
+
+We ask what it takes to give such a SAR-guided bridge access to the whole input series, and where that helps.
+Our model starts the bridge from a cloud-aware composite of the input dates.
+It adds a temporal branch: a shared encoder reads each date with its cloud mask, its SAR image and its offset from the target date, and per-pixel attention fuses the dates at three scales of the denoiser (\cref{fig:method}).
+Attention logits are biased by the log of each date's clear fraction, and a learned null token lets a pixel ignore every date when all of them are cloudy.
+The target's day of year conditions the whole network.
+
+Evaluating cloud removal on SEN12MS-CR-TS~\cite{ebel2022sen12mscrts} has pitfalls that affect the conclusions, so we take care with the protocol.
+In the sampling used by UnCRtainTS, the target date can also be one of the inputs.
+Under that sampling, copying clear input pixels reproduces the target exactly on 32\% of our test patches.
+The released training directory also contains byte-identical copies of three of the thirteen test regions.
+Finally, our re-scoring of the published UnCRtainTS weights on our samples differs from its published number by over a dB.
+We therefore exclude the target from the inputs, remove the duplicated regions from training, and re-run all baselines on exactly our test samples.
+We also report confidence intervals from a bootstrap over test regions rather than over patches.
+
+Our contributions are:
+\begin{itemize}
+\item A \textbf{temporal SAR-guided diffusion bridge}. It combines masked per-pixel attention over dates, a null token and target-date conditioning. It improves the same bridge fed a single composite by $+1.76$\dB PSNR, $95\%$ interval $[+1.22, +2.29]$, and improves on all 13 test regions.
+\item A \textbf{controlled comparison} with the released UnCRtainTS and U-TAE models on identical samples. PSNR is tied overall ($+0.53$\dB $[-1.29, +2.40]$). On the 10 test regions with no copy in the training data, our model leads by $+1.25$\dB, and by $+1.53$\dB $[+0.23, +2.96]$ with paste-back. LPIPS is lower overall: 0.169 against 0.262.
+\item An \textbf{analysis} of where the gains come from. An ablation separates access to more dates from how they are fused. We break results down by cloud cover, region and season, test a date-gated paste-back of clear input pixels, and show that one sampling step is as good as three.
+\end{itemize}

@@ -1,0 +1,23 @@
+\section{Limitations}
+\label{sec:limits}
+Our model reads four bands while the baselines read thirteen.
+This favours the baselines in information, but it also means we do not reconstruct the 20\,m and 60\,m bands.
+Our training loss includes LPIPS, which flatters our LPIPS scores (\cref{sec:results}).
+We trained two seeds, and their gap (0.28\dB) is as large as some of the effects we test.
+One of them is evaluated at its best-validation checkpoint.
+The bridge is deterministic and so gives a single answer with no uncertainty estimate, unlike UnCRtainTS.
+Its iterative sampling adds nothing over one step.
+All results are on one benchmark, with three input dates.
+We have not measured inference time.
+
+\section{Conclusion}
+\label{sec:conclusion}
+We gave a SAR-guided diffusion bridge access to a time series of cloudy images.
+It uses masked per-pixel attention over dates, a null token and target-date conditioning.
+Under a protocol that keeps the target out of the inputs and re-scores baselines on identical samples, temporal fusion adds 1.8\dB PSNR to the single-composite bridge.
+The fused model ties UnCRtainTS in PSNR overall and leads it on the test regions that do not leak into the training data.
+It produces markedly more realistic images by LPIPS, with the largest gains under the heaviest cloud.
+Where an input date is nearly clear, copying it still wins on PSNR.
+A date-gated paste-back keeps most of that advantage.
+How the dates are fused matters as much as having them: per-pixel attention beats channel stacking by 0.8\dB.
+Next steps are all thirteen bands, longer series, an uncertainty estimate, and more seeds.

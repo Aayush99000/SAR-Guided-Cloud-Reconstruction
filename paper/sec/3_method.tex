@@ -1,0 +1,112 @@
+\begin{figure*}[t]
+  \centering
+  \resizebox{\textwidth}{!}{\input{figures/method}}
+  \caption{\textbf{Overview.}
+  A cloud-aware composite $x_1$ of the three input dates is the start of a deterministic bridge to the clear target $x_0$.
+  The denoiser is a U-Net whose encoder fuses SAR features by channel cross-attention (S) at every level.
+  At the three finest levels, temporal fusion (T) attends, at every pixel, over features of each input date.
+  These features come from a shared date encoder that sees the date's image, cloud mask, SAR and offset to the target date.
+  The diffusion time and the target's day of year condition every NAFBlock.
+  Date features are computed once and reused at every sampling step.}
+  \label{fig:method}
+\end{figure*}
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Problem setup}
+For one location we observe $T{=}3$ input dates, ordered in time.
+Date $k$ has a Sentinel-2 image $x^k\in[0,1]^{4\times H\times W}$, a binary cloud mask $m^k$, a Sentinel-1 image $s^k\in[0,1]^{2\times H\times W}$ (VV, VH) and a signed offset $\Delta d_k$ from the target date, in years.
+The optical bands are B2, B3, B4 and B8, the four bands at 10\,m resolution.
+The goal is the target image $x_0$, observed on a different date $d^\ast$ with day of year $\mathrm{doy}^\ast$.
+The target's own SAR is not used.
+
+\subsection{Composite and bridge}
+\label{sec:bridge}
+\paragraph{Cloud-aware composite.}
+We first merge the inputs into one image $x_1$.
+It is initialised to the mean of the inputs.
+Then each pixel takes its value from the least-cloudy date (by whole-image cover) in which that pixel is clear.
+Pixels cloudy on every date keep the mean, and form the mask $M$.
+
+\paragraph{Bridge.}
+We connect $x_1$ to the target by the deterministic interpolation
+\begin{equation}
+  x_t=(1-\alpha_t)\,x_0+\alpha_t\,x_1,\qquad \alpha_t=1-\cos(\pi t/2),
+  \label{eq:bridge}
+\end{equation}
+for $t\in[0,1]$, with no added noise.
+This is the straight path of flow matching and rectified flow~\cite{lipman2023flow,liu2023rectified} with a cosine reparametrisation of time.
+It is a noise-free relative of the cloudy-to-clear bridge of DB-CR~\cite{hu2025dbcr}.
+A network $f_\theta$ predicts the clear image, $\hat x_0=f_\theta(x_t,t,c)$, given the conditioning $c$: the composite, SAR, $M$, the input series and $\mathrm{doy}^\ast$.
+During training $t\sim\mathcal U[0.02,1]$.
+
+\paragraph{Sampling.}
+With $N$ steps on the grid $t_i=1-i/N$, we start at $x=x_1$ and iterate
+\begin{equation}
+  x\leftarrow(1-r_i)\,\hat x_0+r_i\,x,\qquad r_i=\alpha_{t_{i+1}}/\alpha_{t_i}.
+\end{equation}
+The last step has $r=0$, so the output is the final $\hat x_0$, clipped to $[0,1]$.
+Because the bridge is deterministic, the first step at $t=1$ is a direct regression of $x_0$ from the composite.
+Later steps refine it.
+We use $N{=}3$ unless stated otherwise.
+
+\subsection{Denoiser}
+\label{sec:denoiser}
+The denoiser is a four-level U-Net~\cite{ronneberger2015unet} built from NAFBlocks~\cite{chen2022nafnet}, with widths 64, 128, 256 and 512 and 1, 1, 1 and 28 blocks per level.
+Its input concatenates $x_t$, $x_1$, the six SAR channels of the three dates and $M$.
+A sinusoidal embedding $\psi(t)$ shifts the features inside every NAFBlock.
+
+A separate SAR encoder with the same widths and block counts, but no time input, produces SAR features at the four resolutions.
+After the NAFBlocks of each encoder level, an SAR fusion block (S) adds channel cross-attention, in the spirit of DB-CR's attention-based fusion.
+Its queries come from the optical features and its keys and values from the SAR features, and it attends over channels (a $C{\times}C$ attention map) rather than pixels.
+The bottleneck applies two bidirectional Vision Mamba blocks~\cite{zhu2024vim} and one NAFBlock.
+The decoder upsamples by pixel shuffle and uses one NAFBlock per level, and a $1{\times}1$ convolution outputs $\hat x_0$.
+The full model has 129.4\,M parameters, of which the temporal branch and date conditioning account for 1.4\,M.
+
+\subsection{Temporal fusion}
+\label{sec:temporal}
+\paragraph{Date encoder.}
+A shared encoder processes every date independently.
+Its input is $[x^k, m^k, s^k]$ (7 channels).
+It runs one NAFBlock at each of the three finest resolutions and returns features $F^k_\ell$, $\ell\in\{0,1,2\}$.
+Before each block, it adds a projection of a date embedding $\phi(\Delta d_k,\mathrm{doy}_k,\mathrm{doy}^\ast)$.
+That embedding is an MLP over sinusoids of $\Delta d_k$, with periods from two years down to six days, and over the sine and cosine of the input and target days of year.
+The date features do not depend on $t$, so they are computed once per sample and reused at every sampling step.
+
+\paragraph{Masked per-pixel attention.}
+At encoder levels $\ell\le2$, after SAR fusion, each pixel $p$ of the optical features $h$ attends over the dates:
+\begin{gather}
+  q=W_q\,\mathrm{LN}(h_p),\quad k_k=W_k\,\mathrm{LN}(F^k_{\ell,p}),\quad v_k=W_v\,\mathrm{LN}(F^k_{\ell,p}),\nonumber\\
+  a_k=\tfrac{1}{\sqrt d}\,q^\top k_k+\log c^k_\ell(p),\qquad a_\varnothing=\tfrac{1}{\sqrt d}\,q^\top k_\varnothing,\\
+  h_p\leftarrow h_p+W_o\Big(\textstyle\sum_k w_k v_k+w_\varnothing\big(v_\varnothing+W_\psi\,\psi(t)\big)\Big),\nonumber
+\end{gather}
+where $w=\mathrm{softmax}(a_1,\dots,a_T,a_\varnothing)$.
+Here $c^k_\ell(p)$ is the fraction of clear pixels of date $k$ in the cell that $p$ covers at level $\ell$, floored at $10^{-4}$.
+A fully cloudy date thus receives a logit penalty of $-9.2$: it is strongly down-weighted but not excluded.
+The null token $(k_\varnothing, v_\varnothing)$ is always present.
+It lets a pixel draw on no date, \eg when every date is cloudy there, and then fall back on SAR and the composite.
+Attention has one, two and four heads of width $d{=}64$ at the three levels.
+$W_o$, $k_\varnothing$, $v_\varnothing$ and $W_\psi$ are initialised to zero, so training starts from the single-composite model.
+
+\paragraph{Target-date conditioning.}
+Surface appearance depends on the season.
+We embed $\mathrm{doy}^\ast$ with sines and cosines of four harmonics and an MLP whose last layer starts at zero, and add the result to $\psi(t)$.
+The target day of year also enters the date encoder through $\phi$.
+
+\subsection{Training objective}
+\label{sec:loss}
+Pixels cloudy on every date can only be inferred, while the others are visible in some input.
+We weight the loss towards the former:
+\begin{equation}
+  \mathcal L=\tfrac{1}{|\Omega|}\textstyle\sum_\Omega W\odot\lvert\hat x_0-x_0\rvert+\lambda\,\mathrm{LPIPS}(\hat x_0,x_0),
+\end{equation}
+with $W=\alpha\tilde M+(1-\alpha)(1-\tilde M)$, $\alpha=0.8$, and $\tilde M$ the mask $M$ blurred by a Gaussian with $\sigma{=}3$ pixels.
+$\Omega$ indexes bands and pixels.
+LPIPS~\cite{zhang2018lpips} uses the AlexNet backbone on the first three bands, scaled to $[-1,1]$, with $\lambda=0.1$.
+
+\subsection{Date-gated paste-back}
+\label{sec:paste}
+Where an input date shows the pixel clear and was taken close to the target date, that observation may be better than any prediction.
+At inference we can therefore keep the composite instead of $\hat x_0$ at every pixel whose composite value comes from a clear date $k$ with $\lvert\Delta d_k\rvert\le D$ days.
+We choose $D$ on the validation set, and report results with and without this step.

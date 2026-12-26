@@ -1,0 +1,17 @@
+\begin{abstract}
+Clouds hide much of the land surface in any single optical satellite image.
+Cloud removal methods therefore combine several cloudy dates, or add cloud-penetrating synthetic aperture radar (SAR).
+Diffusion bridges guided by SAR give sharp reconstructions from one cloudy date, but they ignore the rest of the time series.
+We extend a SAR-guided bridge to time series.
+A shared encoder reads each input date with its cloud mask, SAR image and offset from the target date.
+Per-pixel attention, biased against cloudy dates, fuses the dates at three scales, and the target's day of year conditions the network.
+We test on SEN12MS-CR-TS (4 bands, 3 input dates), keeping the target date out of the inputs and re-running released baselines on identical samples.
+Temporal fusion adds $+1.76$\dB PSNR to the same bridge fed a single composite, and the gain holds in all 13 test regions.
+Against UnCRtainTS, PSNR is tied overall ($+0.53$\dB, 95\% interval $[-1.29, +2.40]$).
+Three test regions have byte-identical copies in the released training data.
+On the remaining ten our model leads by $+1.25$\dB, and by $+1.53$\dB $[+0.23, +2.96]$ with a date-gated paste-back of clear input pixels.
+LPIPS falls from 0.262 to 0.169 and is lower on 81\% of patches.
+Gains are largest under the heaviest cloud, while nearly clear inputs still favour the regression baseline.
+An ablation shows that how the dates are fused matters as much as having them.
+One sampling step is as accurate as three.
+\end{abstract}

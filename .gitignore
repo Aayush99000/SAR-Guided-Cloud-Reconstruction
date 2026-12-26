@@ -25,3 +25,8 @@ build/
 
 # Large result outputs (stored on cluster, not in git)
 results/*/samples/
+
+# LaTeX build logs
+paper/*.log
+paper/*.blg
+paper/*.aux

@@ -39,6 +39,12 @@
    "patches_changed": 0.8022066738428417,
    "max_roi_abs_diff": 4.913740622897108
   },
+  "l2_uprot_other_targets": {
+   "psnr": 28.161727595765573,
+   "psnr_frozen": 28.691621025873847,
+   "patches_changed": 0.6003767491926802,
+   "max_roi_abs_diff": 4.1043312729907635
+  },
   "target_is_earliest_tie": 0.7322389666307858
  },
  "psnr13_diagonal_1": {
@@ -176,7 +182,7 @@
   0.0020558161348517455
  ],
  "p_full_unc_rmse": 0.2587890625,
- "rois_full_beats_unc_rmse": 7,
+ "rois_full_beats_unc_rmse": 6,
  "diff_full_unc_ssim": [
   0.012716421547077148,
   -0.01663238616222947,
@@ -226,7 +232,7 @@
   -0.002579831851954813
  ],
  "p_full_utae_rmse": 0.0263671875,
- "rois_full_beats_utae_rmse": 4,
+ "rois_full_beats_utae_rmse": 9,
  "diff_full_utae_ssim": [
   0.03546131047193639,
   0.018885267523468065,
@@ -276,7 +282,7 @@
   -0.004896206324643128
  ],
  "p_full_v1_rmse": 0.000244140625,
- "rois_full_beats_v1_rmse": 0,
+ "rois_full_beats_v1_rmse": 13,
  "diff_full_v1_ssim": [
   0.023259882198018098,
   0.014509560040301399,
@@ -326,7 +332,7 @@
   -0.017890537067491583
  ],
  "p_full_least_cloudy_rmse": 0.010498046875,
- "rois_full_beats_least_cloudy_rmse": 3,
+ "rois_full_beats_least_cloudy_rmse": 10,
  "diff_full_least_cloudy_ssim": [
   0.09765113289034409,
   0.029278981469644694,
@@ -376,7 +382,7 @@
   -0.051132079895071535
  ],
  "p_full_composite_rmse": 0.005859375,
- "rois_full_beats_composite_rmse": 3,
+ "rois_full_beats_composite_rmse": 10,
  "diff_full_composite_ssim": [
   0.17966840322797595,
   0.08938397955344714,

@@ -6,7 +6,7 @@ For one location we observe $T{=}3$ input dates, ordered in time (\cref{sec:prot
 Date $k$ has a Sentinel-2 image $x^k\in[0,1]^{4\times H\times W}$, a binary cloud mask $m^k$, a Sentinel-1 image $s^k\in[0,1]^{2\times H\times W}$ (VV, VH) and a signed offset $\Delta d_k$ from the target date, in years.
 The optical bands are B2, B3, B4 and B8, the four bands at 10\,m resolution.
 The goal is the target image $x_0$, observed on a different date $d^\ast$ with day of year $\mathrm{doy}^\ast$.
-As in UnCRtainTS, the target's own SAR is not used, so no acquisition on the target date is needed; in a preliminary single-composite run on an earlier split, adding it changed PSNR by $-0.01$\dB on the ROIs not duplicated in training.
+As in UnCRtainTS, the target's own SAR is not used, so no acquisition on the target date is needed; in a preliminary single-composite run on an earlier split, adding it changed PSNR by $-0.04$\dB on the ROIs not duplicated in training.
 
 \subsection{Composite and bridge}
 \label{sec:bridge}

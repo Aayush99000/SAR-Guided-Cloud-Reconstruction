@@ -220,6 +220,16 @@ if C3.exists():
         "psnr": float(c3.psnr.mean()), "psnr_frozen": float(D[("diagonal_1", "ours")].psnr.mean()),
         "patches_changed": float((np.abs(dc3) > 1e-6).mean()),
         "max_roi_abs_diff": float(pd.Series(dc3).groupby(T).mean().abs().max())}
+# the same for UnCRtainTS-L2 under the UnCRtainTS protocol (the run first committed in a8dd581)
+L3 = R / "uncrtaints_multitemporalL2" / "uncrtaints" / "test_metrics_c3003.csv"
+if L3.exists():
+    ref_u = D[("multitemporalL2", "uncrtaints")]
+    l3 = pd.read_csv(L3).set_index("patch_id").loc[ref_u.patch_id.values]
+    dl3 = l3.psnr.values - ref_u.psnr.values
+    num["protocol"]["l2_uprot_other_targets"] = {
+        "psnr": float(l3.psnr.mean()), "psnr_frozen": float(ref_u.psnr.mean()),
+        "patches_changed": float((np.abs(dl3) > 1e-6).mean()),
+        "max_roi_abs_diff": float(pd.Series(dl3).groupby(tiles(ref_u)).mean().abs().max())}
 
 # ---------------------------------------------------------------- Table 1: main comparison
 rows = [r for r in [("Least-cloudy input", "least_cloudy"), ("Composite $x_1$", "composite"),
@@ -278,7 +288,7 @@ for name, o in others.items():
         dk = F[k].values - o[k].values
         num[f"diff_full_{name}_{k}"] = boot(dk, T)
         num[f"p_full_{name}_{k}"] = signflip(dk, T)
-        num[f"rois_full_beats_{name}_{k}"] = roi_wins(F[k].values, o[k].values, T, lower_better=k in ("sam", "lpips"))
+        num[f"rois_full_beats_{name}_{k}"] = roi_wins(F[k].values, o[k].values, T, lower_better=k in ("sam", "lpips", "rmse"))
     num[f"win_full_{name}_psnr"] = float((F.psnr > o.psnr).mean())
 num["win_full_unc_lpips"] = float((F.lpips < U.lpips).mean())
 num["diff_full_unc_psnr_uprot"] = boot(D[("full", "uncrtaints")].psnr.values - UU.psnr.values, T)

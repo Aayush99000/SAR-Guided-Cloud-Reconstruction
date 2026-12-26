@@ -31,5 +31,5 @@ Our contributions are:
 \begin{itemize}
 \item \textbf{Cloud-aware temporal attention} for a SAR--optical restoration network. It improves the same backbone fed a single composite by 1.8\dB PSNR on all 13 test ROIs (1.0\dB under a best-validation checkpoint rule). Against stacking the same dates as channels it gains 2.2\dB for targets with an input within 60 days and loses 1.0\dB for farther ones (one seed).
 \item \textbf{An audit of the SEN12MS-CR-TS test protocol}, with six findings that change what results mean, and a frozen list of test dates that makes results comparable across papers.
-\item \textbf{A controlled comparison} with the released UnCRtainTS and U-TAE models on identical samples, stratified by temporal gap, by the share of each patch that no input observes, and by snow. Our model ties UnCRtainTS overall and leads on distant targets, a lead that the single-composite network largely shares; one snowy ROI decides the overall mean.
+\item \textbf{A controlled comparison} with the released UnCRtainTS and U-TAE models on identical samples, stratified by temporal gap, by the share of each patch that no input observes, and by snow. Our model ties UnCRtainTS overall and leads on distant targets, half of that lead shared by the single-composite network; one snowy ROI decides the overall mean.
 \end{itemize}

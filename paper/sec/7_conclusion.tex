@@ -2,7 +2,7 @@
 \label{sec:limits}
 
 \paragraph{Implications for use.}
-For pixels that a nearly simultaneous input shows clear, our network tends to be worse than passing them through (10 of 12 ROIs); operational compositing should keep such pixels.
+For pixels that a nearly simultaneous input shows clear, our network is worse than UnCRtainTS (10 of 12 ROIs) and than pasting the clear input back (\cref{sec:when}); operational compositing should keep such pixels.
 Under persistent cloud it commits to a plausible surface without any measure of confidence, which UnCRtainTS provides, and it removes snow whether or not the target date was snowy, which rules it out for snow monitoring as trained.
 Its cost is also far higher: 224 times the parameters of UnCRtainTS.
 
@@ -18,7 +18,7 @@ All results are on one benchmark with three input dates, and we have not measure
 
 \section{Conclusion}
 \label{sec:conclusion}
-Giving a SAR--optical network the individual cloudy dates, fused by per-pixel attention, adds 1.8\dB PSNR on every test ROI of SEN12MS-CR-TS, and attention beats stacking the dates when an input lies near the target.
+Giving a SAR--optical network the individual cloudy dates, fused by per-pixel attention, adds 1.8\dB PSNR on average and is ahead on every test ROI of SEN12MS-CR-TS, and attention beats stacking the dates when an input lies near the target.
 The benchmark's standard sampling hands models their target, depends on the CPU, and mixes cloud filling with prediction months ahead and with snow removal, and its overall mean hides these regimes: under a protocol that removes the target from the inputs and freezes the test dates, our model ties UnCRtainTS overall, one snowy ROI decides that mean, and our model leads on distant targets, a lead half shared by a network that sees no dates.
 We recommend that results on this benchmark exclude the target from the inputs, share the exact test dates, state the bands used, report results by temporal gap and snow, and resample ROIs rather than patches.
-We release the frozen test dates, the per-patch scores of every model and the scripts that compute every number in this paper, so that future results can be compared.
+We release the frozen test dates, the per-patch scores of every model and the scripts behind every number in this paper.

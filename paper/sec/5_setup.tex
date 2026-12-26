@@ -1,55 +1,34 @@
 \section{Experimental setup}
 \label{sec:setup}
 
-\paragraph{Data.}
-SEN12MS-CR-TS~\cite{ebel2022sen12mscrts} contains 53 regions of interest (ROIs) spread over all continents.
-Each ROI has 30 co-registered Sentinel-1 and Sentinel-2 acquisitions from 2018, cut into $256\times256$ patches at 10\,m resolution.
-We use the official split of 35 training, 5 validation and 13 test ROIs.
-The released \texttt{train} directory contains byte-identical copies of three test ROIs: \texttt{africa/32}, \texttt{america/106} and \texttt{asiaEast/73}.
-We drop them from training.
-Optical reflectances are clipped to $[0,10^4]$ and divided by $10^4$.
-SAR backscatter is clipped to $[-25,0]$\,dB and mapped to $[0,1]$.
-Cloud masks come from s2cloudless (threshold 0.4, averaging window 4, dilation 2), and a date's cloud cover is the mean of its mask.
-
-\paragraph{Sampling of dates.}
+\paragraph{Training data.}
 For training, the target is a random date with less than 0.1\% cloud, or the least cloudy date if none qualifies.
-The inputs are three random other dates with 10--100\% cloud, kept in time order.
-Training patches are randomly rotated by multiples of $90^\circ$ and flipped.
-For evaluation, the target is the least cloudy date and the inputs are the first three remaining dates in time order.
-This gives 3{,}716 test patches.
-This protocol (\emph{ours}) excludes the target from the inputs.
-For comparison we also report the protocol of UnCRtainTS~\cite{ebel2023uncrtaints}, which takes the inputs and target from the same pool of dates.
-On at least 32\% of test patches it then hands the model the target itself as one of the inputs, which rewards copying.
-We treat our protocol as primary.
+The inputs are three random other dates with 10--100\% cloud (any other dates if fewer than three qualify), kept in time order, so nearly clear inputs are rare in training.
+Patches are randomly rotated by multiples of $90^\circ$ and flipped.
+The three test ROIs duplicated in the training archive (\cref{sec:protocol}) are not used.
 
 \paragraph{Baselines.}
-We run the authors' released weights for $T{=}3$ through their code.
-These are UnCRtainTS (single model, diagonal covariance), UnCRtainTS trained with an $L_2$ loss, and U-TAE~\cite{garnot2021utae}.
-We score their outputs on B2, B3, B4 and B8 with our metric code, on exactly our test samples.
-The baselines read all 13 Sentinel-2 bands, while our model reads four.
-We do not copy numbers from published tables, because the samples differ.
-On all 13 bands our re-scoring gives 28.98\dB for UnCRtainTS and 27.54\dB for U-TAE, against the published 27.84 and 27.05\dB.
-Our test samples are therefore easier than those behind the published numbers.
-The released weights were presumably trained on the released \texttt{train} directory, including the three duplicated test ROIs.
-We therefore also report results on the 3{,}000 patches of the 10 \emph{clean} test ROIs.
+Two baselines need no learning: the least cloudy input, and the composite $x_1$ that our bridge starts from.
+We also run the released weights of UnCRtainTS~\cite{ebel2023uncrtaints} (single model, diagonal covariance), UnCRtainTS trained with an $L_2$ loss, and U-TAE~\cite{garnot2021utae}, all for $T{=}3$, through the authors' code on exactly our samples.
+These read all 13 Sentinel-2 bands and are scored on B2, B3, B4 and B8 with our metric code.
+They differ from our models in five ways, which we cannot remove without retraining them:
+they were trained with their own sampler, in which the target can be an input;
+they see the input dates but not the target date, whereas our model is told the target's day of year and each input's offset from it;
+they receive no cloud masks, whereas ours does (masks computed from all 13 bands);
+they were not trained with a perceptual loss;
+and they have about 0.6\,M (UnCRtainTS) and 1.3\,M (U-TAE) parameters, against 129\,M for our model.
 
-\paragraph{Metrics.}
+\paragraph{Metrics and statistics.}
 All metrics are computed per patch on the four bands, after clipping to $[0,1]$, and then averaged over patches.
-They are PSNR (data range 1), SSIM~\cite{wang2004ssim} with a Gaussian window ($\sigma{=}1.5$), spectral angle (SAM, in degrees) and LPIPS~\cite{zhang2018lpips} (AlexNet, first three bands).
-We also bin patches by the mean cloud cover of their three inputs.
-Patches within an ROI are strongly correlated, so we resample ROIs rather than patches.
-Confidence intervals for differences between methods are 95\% percentile intervals of a paired bootstrap over the 13 test ROIs (10{,}000 resamples)~\cite{efron1993bootstrap}.
-\TODO{LPIPS is fed bands (B2, B3, B4), i.e.\ BGR rather than RGB order, in both the training loss and evaluation, for all methods. Re-score all LPIPS values with RGB order before submission.}
+They are PSNR (data range 1), SSIM~\cite{wang2004ssim} (scikit-image, Gaussian window with $\sigma{=}1.5$), spectral angle (SAM, in degrees)~\cite{kruse1993sam} and LPIPS~\cite{zhang2018lpips} (AlexNet, on B4, B3, B2 as red, green, blue, with reflectance mapped linearly from $[0,1]$ to $[-1,1]$).
+We split PSNR into pixels cloudy in every input (the mask $M$; \emph{never observed}) and the rest (\emph{observed}); the latter follows from the patch and masked MSEs.
+Patches within an ROI are correlated, so intervals for differences are 95\% percentile intervals of a paired bootstrap over the 13 test ROIs (10{,}000 resamples)~\cite{efron1993bootstrap}; as these can be optimistic, we also give the number of ROIs on which a method is ahead and an exact two-sided sign-flip $p$-value on the per-ROI mean differences.
 
 \paragraph{Implementation.}
-We train with AdamW~\cite{loshchilov2019adamw} at learning rate $5{\times}10^{-5}$ and weight decay 0.01.
-The learning rate warms up linearly over 1{,}000 steps and then follows a cosine decay over 100 epochs.
-The effective batch size is 8 (2 patches per step, 4 accumulation steps) on one V100 GPU in FP32.
-We clip gradients at norm 1 and use dropout 0.1 in the denoiser.
-We evaluate an exponential moving average of the weights (decay 0.9999).
-We validate every two epochs with five sampling steps and keep the checkpoint with the best validation PSNR.
-Our models are trained with two seeds.
-For seed 42 we evaluate the best-validation checkpoint (epoch 60), because its epoch-100 weights were lost, and for seed 1 the epoch-100 weights.
-We report the mean of the two seeds.
-Ablations use seed 42 at epoch 100, except the full model, which uses the epoch-60 checkpoint.
-\TODO{Retrain seed 42 to epoch 100, and measure inference time per patch (one forward pass per step).}
+We train with AdamW~\cite{loshchilov2019adamw} (learning rate $5{\times}10^{-5}$, weight decay 0.01, 1{,}000 warm-up steps, then cosine decay over 100 epochs), effective batch size 8 (2 patches, 4 accumulation steps) on one V100 GPU in FP32, gradient clipping at norm 1 and dropout 0.1.
+We evaluate an exponential moving average of the weights (decay 0.9999, with warm-up) and validate every two epochs with five sampling steps.
+
+\paragraph{Seeds and checkpoints.}
+Our two main models are trained with seeds 42 and 1, and we report their mean at epoch 100, except for the seed-42 temporal and single-composite models, whose epoch-100 files were lost (we report their best-validation checkpoints, epochs 60 and 94).
+Validation PSNR proved a poor selector: for seed 1 it peaked at epochs 10 (temporal) and 44 (single composite), which score 27.94 and 27.72\dB on test.
+\TODO{Retrain seed 42 to epoch 100 and report epoch 100 for every row; measure inference time and FLOPs per patch.}

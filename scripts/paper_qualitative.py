@@ -22,7 +22,9 @@ from PIL import Image  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 # test index -> row label; ours is the seed-1 epoch-100 checkpoint that rendered the tiles
-ROWS = [(1364, "E. Asia"), (3406, "Europe"), (12, "Africa"), (393, "Africa\n(failure)")]
+# label: ROI and the gap from the target to the nearest input date
+ROWS = [(1364, "E. Asia 73\ngap 15 d"), (3406, "Europe 63\ngap 145 d"), (12, "Africa 140\ngap 160 d"),
+        (393, "Africa 32\ngap 10 d\n(failure)")]
 COLS = ["Input $t_1$", "Input $t_2$", "Input $t_3$", "SAR (VV, VH)", "UnCRtainTS", "Ours", "Target"]
 
 

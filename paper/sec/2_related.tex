@@ -1,26 +1,24 @@
 \section{Related work}
 \label{sec:related}
 
-\paragraph{SAR-optical cloud removal.}
-DSen2-CR~\cite{meraner2020dsen2cr} showed that a residual network fed Sentinel-1 and cloudy Sentinel-2 images removes thick cloud. It introduced the global SEN12MS-CR benchmark~\cite{ebel2021sen12mscr}.
-GLF-CR~\cite{xu2022glfcr} fuses SAR at global and local scales.
+\paragraph{SAR--optical cloud removal.}
+DSen2-CR~\cite{meraner2020dsen2cr} showed that a residual network fed Sentinel-1 and cloudy Sentinel-2 images removes thick cloud, and introduced the global SEN12MS-CR benchmark~\cite{ebel2021sen12mscr}.
+GLF-CR~\cite{xu2022glfcr} fuses SAR at global and local scales, and DB-CR~\cite{hu2025dbcr} combines a cloudy-to-clear bridge with attention-based SAR fusion; our single-composite network follows its design.
 These methods see one optical date.
 
 \paragraph{Multi-temporal cloud removal.}
-STGAN~\cite{sarukkai2020stgan} combines several cloudy dates with a spatiotemporal GAN.
-SEN12MS-CR-TS~\cite{ebel2022sen12mscrts} provides 30 co-registered Sentinel-1/2 pairs per location over a year, and was released with the CR-TS Net baseline.
-U-TAE~\cite{garnot2021utae} was designed to segment satellite image time series. Its lightweight temporal attention collapses the time axis at the lowest resolution, and it serves as a cloud removal baseline.
-UnCRtainTS~\cite{ebel2023uncrtaints} pairs a U-TAE-style temporal encoder with mono-temporal MBConv blocks. It predicts a per-pixel variance alongside the image and is among the strongest published models on SEN12MS-CR-TS.
+STGAN~\cite{sarukkai2020stgan} combines several cloudy dates with a spatiotemporal GAN, and CTGAN~\cite{huang2022ctgan} and PMAA~\cite{zou2023pmaa} fuse three cloudy dates with attention on the Sen2\_MTC data.
+SEN12MS-CR-TS~\cite{ebel2022sen12mscrts} provides 30 co-registered Sentinel-1/2 acquisitions per location over a year, and AllClear~\cite{zhou2024allclear} later added a larger benchmark.
+U-TAE~\cite{garnot2021utae}, designed to segment satellite image time series, computes temporal attention masks at its lowest resolution and applies them, upsampled, at every scale; it serves as a cloud removal baseline.
+U-TILISE~\cite{stucker2023utilise} maps a cloudy sequence to a clear one, and UnCRtainTS~\cite{ebel2023uncrtaints} encodes each date with MBConv blocks, aggregates the dates with lightweight temporal attention~\cite{garnot2020ltae} computed on a $32{\times}32$ max-pooled map and upsampled, and predicts a per-pixel variance alongside the image; neither model receives cloud masks.
 Temporal attention with day-of-year encodings goes back to pixel-set encoders for crop classification~\cite{garnot2020psetae}.
-Our fusion differs from U-TAE in three ways. It attends at every pixel and at three scales instead of at one coarse scale. It biases attention by per-date cloud cover. And it can attend to a null token.
+Our fusion differs in three ways: it attends at every pixel at three scales, it is biased by each date's local clear fraction from the cloud mask, and it can attend to a null token.
+Operational compositing picks, per pixel, the best clear observation by cloud, date and other scores~\cite{griffiths2013bap,white2014bap}; our attention is a learned, SAR-informed version of this choice.
 
-\paragraph{Diffusion models and bridges.}
-Denoising diffusion~\cite{ho2020ddpm} generates images from noise. Bridge models start instead from a degraded image: I$^2$SB~\cite{liu2023i2sb} uses Schr\"odinger bridges and DDBM~\cite{zhou2024ddbm} general diffusion bridges.
-Flow matching~\cite{lipman2023flow} and rectified flow~\cite{liu2023rectified} learn deterministic paths along a straight interpolation between two distributions.
-For cloud removal, DiffCR~\cite{zou2024diffcr} conditions a fast diffusion model on the cloudy image, and SeqDMs~\cite{zhao2023seqdms} extends diffusion to image sequences.
-DB-CR~\cite{hu2025dbcr} combines a cloudy-to-clear bridge with attention-based SAR fusion; our single-date model follows its design.
-None of these bridge models fuses a time series with per-date cloud masks.
+\paragraph{Diffusion and bridges.}
+Diffusion~\cite{ho2020ddpm} and bridge models (I$^2$SB~\cite{liu2023i2sb}, DDBM~\cite{zhou2024ddbm}) generate or restore images along stochastic paths; DiffCR~\cite{zou2024diffcr}, EMRDM~\cite{liu2025emrdm} and SeqDMs~\cite{zhao2023seqdms} apply them to cloud removal, the last with SAR image sequences.
+Our noise-free bridge acts as a one-step regressor (\cref{sec:bridge}), like InDI~\cite{delbracio2023indi} and cold diffusion~\cite{bansal2023cold} at one step, so we make no generative claims.
 
-\paragraph{Perception and distortion.}
-Any reconstruction trades distortion (PSNR) against perceptual quality~\cite{blau2018perception}. The posterior mean maximises PSNR but is blurry.
-We therefore report LPIPS~\cite{zhang2018lpips} next to PSNR, SSIM~\cite{wang2004ssim} and spectral angle (SAM), and we analyse where the two disagree.
+\paragraph{Evaluation.}
+Any reconstruction trades distortion against perceptual quality~\cite{blau2018perception}, so we report LPIPS~\cite{zhang2018lpips} next to PSNR, SSIM~\cite{wang2004ssim} and spectral angle~\cite{kruse1993sam}.
+Cloud removal papers usually report means over patches; we also stratify by the information the inputs carry and resample regions, because patches within a region are not independent.

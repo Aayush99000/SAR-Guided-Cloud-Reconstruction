@@ -1,20 +1,28 @@
-"""Build the paper's tables and numbers from the per-patch result CSVs in results/.
+"""Build the paper's tables, numbers and figures from the per-patch result CSVs in results/.
 
 Writes paper/tables/*.tex, paper/numbers.json and paper/figures/stratified.pdf.
 Every number in the paper comes from here.
 
     python scripts/paper_tables.py
 
-Our models: mean over two seeds (42, 1).  Seed 42 is the best-validation
-checkpoint (its epoch-100 file was lost), seed 1 is epoch 100.  Baselines are
-the authors' pretrained UnCRtainTS / U-TAE models, scored by
-scripts/eval_uncrtaints.py on exactly our test samples.  Confidence intervals
-are 95% percentile intervals of a bootstrap over the 13 test tiles
-(region/ROI/tile), because patches within a tile are strongly correlated.
+Our models: mean over two seeds (42, 1).  Checkpoints: seed 1 is epoch 100
+for every model; seed 42 is the best-validation checkpoint for the temporal
+model (epoch 60) and the single-composite model (epoch 94), whose epoch-100
+files were lost; the seed-42 ablation runs are epoch 100.  Baselines are the
+authors' released UnCRtainTS / U-TAE weights, scored by
+scripts/eval_uncrtaints.py on exactly our test samples.  The trivial baselines
+and the per-patch protocol manifest (dates, temporal gap, never-observed
+fraction) come from scripts/protocol_manifest.py.
+
+Statistics: patches within a test ROI are strongly correlated, so the unit of
+resampling is the ROI.  Intervals are 95% percentile intervals of a paired
+bootstrap over the 13 test ROIs; p-values are exact two-sided sign-flip tests
+on the per-ROI mean differences.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 
@@ -24,8 +32,13 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 R = ROOT / "results"
 OUT = ROOT / "paper"
-METRICS = ["psnr", "ssim", "lpips", "sam"]
+METRICS = ["psnr", "ssim", "sam", "lpips"]
 N_BOOT = 10000
+GAP_SPLIT = 60          # days: "near" vs "far" targets
+# Parameter counts in millions: floating-point tensors of each checkpoint's model
+# state (our EMA weights minus the frozen LPIPS network of the loss; the released
+# UnCRtainTS/U-TAE state_dict), counted on 2026-12-26.
+PARAMS = {"utae": 1.263, "multitemporalL2": 0.576, "diagonal_1": 0.578, "v1": 128.05, "full": 129.44}
 
 
 def _load(path: Path) -> pd.DataFrame:
@@ -45,16 +58,23 @@ def base(name: str, proto: str = "ours") -> pd.DataFrame:
     return _load(R / f"uncrtaints_{name}" / proto / "test_metrics.csv")
 
 
+def trivial(name: str, proto: str = "ours") -> pd.DataFrame:
+    d = pd.read_csv(R / f"trivial_{name}" / proto / "test_metrics.csv")
+    d["ssim"] = d["ssim_ref"]
+    return d
+
+
 def paste(run: str, variant: str = "D30_r0") -> pd.DataFrame:
     d = _load(R / run / "paste_test_ours.csv")
     return d[d.variant == variant].reset_index(drop=True)
 
 
-def mean2(a: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
+def mean2(a: pd.DataFrame, b: pd.DataFrame, keys=METRICS + ["psnr_cloud"]) -> pd.DataFrame:
     assert (a.patch_id.values == b.patch_id.values).all()
     m = a.copy()
-    for k in METRICS:
-        m[k] = (a[k].values + b[k].values) / 2
+    for k in keys:
+        if k in a and k in b:
+            m[k] = (a[k].values + b[k].values) / 2
     return m
 
 
@@ -63,7 +83,9 @@ def tiles(d: pd.DataFrame) -> np.ndarray:
 
 
 def boot(diff: np.ndarray, tile: np.ndarray) -> tuple[float, float, float]:
-    """Mean paired difference and its 95% tile-bootstrap interval."""
+    """Mean paired difference and its 95% ROI-bootstrap interval (NaNs dropped)."""
+    ok = np.isfinite(diff)
+    diff, tile = diff[ok], tile[ok]
     ut = np.unique(tile)
     sums = np.array([diff[tile == t].sum() for t in ut])
     cnts = np.array([(tile == t).sum() for t in ut])
@@ -73,8 +95,35 @@ def boot(diff: np.ndarray, tile: np.ndarray) -> tuple[float, float, float]:
     return float(diff.mean()), float(np.percentile(bs, 2.5)), float(np.percentile(bs, 97.5))
 
 
+def signflip(diff: np.ndarray, tile: np.ndarray) -> float:
+    """Exact two-sided sign-flip p-value for the mean of the per-ROI mean differences."""
+    ok = np.isfinite(diff)
+    per = np.array([diff[ok][tile[ok] == t].mean() for t in np.unique(tile[ok])])
+    signs = np.array(list(itertools.product((1, -1), repeat=len(per))))
+    return float((np.abs((signs * per).mean(1)) >= abs(per.mean()) - 1e-12).mean())
+
+
+def roi_wins(a: np.ndarray, b: np.ndarray, tile: np.ndarray, lower_better=False) -> int:
+    d = (b - a) if lower_better else (a - b)
+    return int(sum(np.nanmean(d[tile == t]) > 0 for t in np.unique(tile)))
+
+
 def fmt(v, k):
     return f"{v:.3f}" if k in ("ssim", "lpips") else f"{v:.2f}"
+
+
+def ci(m, lo, hi, nd=2):
+    return f"${m:+.{nd}f}$ {{\\scriptsize$[{lo:+.{nd}f},\\,{hi:+.{nd}f}]$}}"
+
+
+def psnr_observed(d: pd.DataFrame, f: np.ndarray) -> np.ndarray:
+    """Per-patch PSNR on pixels clear in at least one input, from the full-patch and
+    never-observed-pixel MSEs: MSE_obs = (MSE - f MSE_M) / (1 - f)."""
+    mse = 10 ** (-d.psnr.values / 10)
+    mse_m = np.where(f > 0, 10 ** (-np.nan_to_num(d.psnr_cloud.values, nan=99.0) / 10), 0.0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mse_o = np.where(f < 1, (mse - f * mse_m) / (1 - f), np.nan)
+        return 10 * np.log10(1 / np.clip(mse_o, 1e-10, None))
 
 
 # ---------------------------------------------------------------- data
@@ -86,6 +135,9 @@ for proto in ("ours", "uncrtaints"):
     D[("full", proto)] = mean2(ours(S42["full"], proto), ours(S1["full"], proto))
     for n in ("diagonal_1", "multitemporalL2", "utae"):
         D[(n, proto)] = base(n, proto)
+TRIVIAL = [n for n in ("least_cloudy", "composite") if (R / f"trivial_{n}" / "ours" / "test_metrics.csv").exists()]
+for n in TRIVIAL:
+    D[(n, "ours")] = trivial(n)
 D[("paste", "ours")] = mean2(paste("paste_a08_s42_e60"), paste("paste_a08_s1_e100"))
 seeds = {("v1", p): (ours(S42["v1"], p), ours(S1["v1"], p)) for p in ("ours", "uncrtaints")}
 seeds.update({("full", p): (ours(S42["full"], p), ours(S1["full"], p)) for p in ("ours", "uncrtaints")})
@@ -99,108 +151,249 @@ num: dict = {"n_patches": int(len(ref)), "n_tiles": int(len(np.unique(T)))}
 # test ROIs that also appear, byte-identical, in the released train/ directory
 DUP = ["africa/ROIs2017/32", "america/ROIs1158/106", "asiaEast/ROIs1868/73"]
 CLEAN = ~np.isin(T, DUP)
-num["n_clean"] = int(CLEAN.sum())
+num["n_dup"] = int((~CLEAN).sum())
+
+# per-patch protocol manifest (scripts/protocol_manifest.py)
+MAN = pd.read_csv(R / "protocol" / "test_manifest.csv")
+MO = MAN[MAN.protocol == "ours"].set_index("patch_id").loc[ref]
+MU = MAN[MAN.protocol == "uncrtaints"].set_index("patch_id").loc[D[("full", "uncrtaints")].patch_id.values]
+GAP = MO.min_gap_days.values
+NEVER = MO.never_clear_frac.values
+FAR = GAP > GAP_SPLIT
+# snow that the cloud mask calls clear surface (scripts/roi_diagnostics.py): >= 5% of the patch in some input
+SNOW_CSV, LOC_CSV = R / "protocol" / "snow_per_patch.csv", R / "protocol" / "roi_location.csv"
+SNOWDF = pd.read_csv(SNOW_CSV).set_index("patch_id").loc[ref] if SNOW_CSV.exists() else None
+SNOW = (SNOWDF.max_input_clear_snow.values >= 0.05) if SNOWDF is not None else np.zeros(len(T), bool)
+LAT = pd.read_csv(LOC_CSV).set_index("roi").lat.to_dict() if LOC_CSV.exists() else {}
+for key in [k for k in D if k[1] == "ours"]:
+    D[key]["psnr_obs"] = psnr_observed(D[key], NEVER)
+
+# ---------------------------------------------------------------- the protocol itself
+tin = MU.target_in_inputs.values.astype(bool)
+UU = D[("diagonal_1", "uncrtaints")]
+num["protocol"] = {
+    "target_in_inputs": float(tin.mean()),
+    "unc_psnr_target_in_inputs": float(UU.psnr.values[tin].mean()),
+    "unc_psnr_target_not_in_inputs": float(UU.psnr.values[~tin].mean()),
+    "full_psnr_target_in_inputs": float(D[("full", "uncrtaints")].psnr.values[tin].mean()),
+    "full_psnr_target_not_in_inputs": float(D[("full", "uncrtaints")].psnr.values[~tin].mean()),
+    "far_frac": float(FAR.mean()),
+    "gap_gt120_frac": float((GAP > 120).mean()),
+    "gap_le15_frac": float((GAP <= 15).mean()),
+    "gap_median": float(np.median(GAP)),
+    "fully_observed_frac": float((NEVER == 0).mean()),
+    "mean_never_clear": float(NEVER.mean()),
+    "never_gt90_frac": float((NEVER > 0.9).mean()),
+    "target_cov_gt1pct": float((MO.target_coverage.values > 0.01).mean()),
+    "target_cov_mean": float(MO.target_coverage.values.mean()),
+    "inputs_in_jan_feb": float(np.mean([all(s[5:7] in ("01", "02") for s in r.split()) for r in MO.input_dates])),
+    "target_month_counts": pd.Series([s[5:7] for s in MO.target_date]).value_counts().sort_index().to_dict(),
+}
+try:
+    lc_u = trivial("least_cloudy", "uncrtaints")
+    num["protocol"]["least_cloudy_exact_copy_uprot"] = float(np.isinf(lc_u.psnr.values).mean())
+except FileNotFoundError:
+    pass
+for n in ("diagonal_1", "utae"):
+    num[f"psnr13_{n}"] = {p: float(D[(n, p)].PSNR_13.mean()) for p in ("ours", "uncrtaints")}
 
 # ---------------------------------------------------------------- Table 1: main comparison
-rows = [("U-TAE~\\cite{garnot2021utae}", "utae", "pretrained"),
-        ("UnCRtainTS, $L_2$~\\cite{ebel2023uncrtaints}", "multitemporalL2", "pretrained"),
-        ("UnCRtainTS~\\cite{ebel2023uncrtaints}", "diagonal_1", "pretrained"),
-        ("Bridge, single composite", "v1", "2 seeds"),
-        ("\\textbf{Ours} (temporal bridge)", "full", "2 seeds"),
-        ("\\textbf{Ours} + date-gated paste-back", "paste", "2 seeds")]
-best = {k: (max if k in ("psnr", "ssim") else min)(D[(r[1], "ours")][k].mean() for r in rows) for k in METRICS}
-best_c = max(D[(r[1], "ours")].psnr.values[CLEAN].mean() for r in rows)
+rows = [r for r in [("Least-cloudy input", "least_cloudy"), ("Composite $x_1$", "composite")] if r[1] in TRIVIAL] + [
+        ("U-TAE~\\cite{garnot2021utae}", "utae"),
+        ("UnCRtainTS, $L_2$~\\cite{ebel2023uncrtaints}", "multitemporalL2"),
+        ("UnCRtainTS~\\cite{ebel2023uncrtaints}", "diagonal_1"),
+        ("Single-composite network", "v1"),
+        ("\\textbf{Temporal network (ours)}", "full")]
+COLS = ["psnr", "psnr_cloud", "psnr_obs", "ssim", "sam", "lpips"]   # table column order
+hi_better = {"psnr", "ssim", "psnr_cloud", "psnr_obs"}
+colval = {k: [np.nanmean(D[(r[1], "ours")][k].values) for r in rows] for k in COLS}
+best = {k: (max if k in hi_better else min)(v) for k, v in colval.items()}
 best_u = max(D[(r[1], "uncrtaints")]["psnr"].mean() for r in rows if (r[1], "uncrtaints") in D)
 lines = []
-for label, key, _ in rows:
+for label, key in rows:
     d = D[(key, "ours")]
-    cells = []
-    for k in METRICS:
-        v = d[k].mean()
+    p = PARAMS.get(key)
+    cells = ["--" if p is None else f"{p:.2f}" if p < 10 else f"{p:.1f}"]
+    for k in COLS:
+        v = np.nanmean(d[k].values)
         s = fmt(v, k)
-        if key in ("v1", "full", "paste"):
+        if key in ("v1", "full") and k == "psnr":
             a, b = (x[k].mean() for x in seeds[(key, "ours")])
             s += f"\\,{{\\scriptsize$\\pm${abs(a - b) / 2:.{3 if k in ('ssim', 'lpips') else 2}f}}}"
         if np.isclose(v, best[k]):
             s = f"\\textbf{{{s}}}"
         cells.append(s)
-    vc = d.psnr.values[CLEAN].mean()
-    cells.append(f"\\textbf{{{vc:.2f}}}" if np.isclose(vc, best_c) else f"{vc:.2f}")
     if (key, "uncrtaints") in D:
         v = D[(key, "uncrtaints")]["psnr"].mean()
-        u = fmt(v, "psnr")
-        if np.isclose(v, best_u):
-            u = f"\\textbf{{{u}}}"
+        cells.append(f"{v:.2f}")
+    elif key in TRIVIAL:
+        # under the UnCRtainTS protocol the target is often an input, and copying it is exact (PSNR = inf)
+        pu = trivial(key, "uncrtaints").psnr.values
+        num[f"exact_copy_uprot_{key}"] = float(np.isinf(pu).mean())
+        cells.append("$\\infty$" if np.isinf(pu).any() else f"{pu.mean():.2f}")
     else:
-        u = "--"
-    lines.append(f"{label} & " + " & ".join(cells) + f" & {u} \\\\")
-    if key == "diagonal_1":
+        cells.append("--")
+    lines.append(f"{label} & " + " & ".join(cells) + " \\\\")
+    if key in (TRIVIAL[-1:] + ["diagonal_1"]):
         lines.append("\\midrule")
-    num[f"main_{key}"] = {k: float(d[k].mean()) for k in METRICS}
+    num[f"main_{key}"] = {k: float(np.nanmean(d[k].values)) for k in COLS}
     if (key, "uncrtaints") in D:
         num[f"main_{key}"]["psnr_uncrtaints_protocol"] = float(D[(key, "uncrtaints")]["psnr"].mean())
+    num[f"main_{key}"]["psnr_near"] = float(d.psnr.values[~FAR].mean())
+    num[f"main_{key}"]["psnr_far"] = float(d.psnr.values[FAR].mean())
     num[f"main_{key}"]["psnr_clean"] = float(d.psnr.values[CLEAN].mean())
-    num[f"main_{key}"]["lpips_clean"] = float(d.lpips.values[CLEAN].mean())
-    num[f"main_{key}"]["psnr_dup"] = float(d.psnr.values[~CLEAN].mean())
+num["main_paste"] = {k: float(np.nanmean(D[("paste", "ours")][k].values)) for k in COLS}
 (OUT / "tables").mkdir(parents=True, exist_ok=True)
 (OUT / "tables" / "main.tex").write_text("\n".join(lines) + "\n")
 
-# paired comparisons
-F, U = D[("full", "ours")], D[("diagonal_1", "ours")]
-for name, other in [("unc", U), ("utae", D[("utae", "ours")]), ("v1", D[("v1", "ours")])]:
-    for k in METRICS:
-        num[f"diff_full_{name}_{k}"] = boot(F[k].values - other[k].values, T)
-num["diff_full_unc_psnr_uprot"] = boot(D[("full", "uncrtaints")].psnr.values - D[("diagonal_1", "uncrtaints")].psnr.values, T)
-num["diff_paste_unc_psnr"] = boot(D[("paste", "ours")].psnr.values - U.psnr.values, T)
-num["diff_paste_full_psnr"] = boot(D[("paste", "ours")].psnr.values - F.psnr.values, T)
-for k in METRICS:
-    num[f"clean_diff_full_unc_{k}"] = boot((F[k].values - U[k].values)[CLEAN], T[CLEAN])
-    num[f"dup_diff_full_unc_{k}"] = float((F[k].values - U[k].values)[~CLEAN].mean())
-num["clean_diff_full_utae_psnr"] = boot((F.psnr.values - D[("utae", "ours")].psnr.values)[CLEAN], T[CLEAN])
-num["clean_diff_paste_unc_psnr"] = boot((D[("paste", "ours")].psnr.values - U.psnr.values)[CLEAN], T[CLEAN])
-num["clean_diff_full_unc_psnr_uprot"] = boot((D[("full", "uncrtaints")].psnr.values - D[("diagonal_1", "uncrtaints")].psnr.values)[CLEAN], T[CLEAN])
-num["clean_win_full_unc_psnr"] = float((F.psnr > U.psnr)[CLEAN].mean())
-num["clean_win_full_unc_lpips"] = float((F.lpips < U.lpips)[CLEAN].mean())
-num["clean_tiles_full_beats_unc_psnr"] = int(sum(F.psnr[T == t].mean() > U.psnr[T == t].mean() for t in np.unique(T[CLEAN])))
+# ---------------------------------------------------------------- paired comparisons
+F, U, V, P = D[("full", "ours")], D[("diagonal_1", "ours")], D[("v1", "ours")], D[("paste", "ours")]
+others = {"unc": U, "utae": D[("utae", "ours")], "v1": V} | {n: D[(n, "ours")] for n in TRIVIAL}
+for name, o in others.items():
+    for k in COLS:
+        dk = F[k].values - o[k].values
+        num[f"diff_full_{name}_{k}"] = boot(dk, T)
+        num[f"p_full_{name}_{k}"] = signflip(dk, T)
+        num[f"rois_full_beats_{name}_{k}"] = roi_wins(F[k].values, o[k].values, T, lower_better=k in ("sam", "lpips"))
+    num[f"win_full_{name}_psnr"] = float((F.psnr > o.psnr).mean())
 num["win_full_unc_lpips"] = float((F.lpips < U.lpips).mean())
-num["win_full_unc_psnr"] = float((F.psnr > U.psnr).mean())
-num["win_full_v1_psnr"] = float((F.psnr > D[("v1", "ours")].psnr).mean())
-num["win_full_unc_lpips_per_seed"] = [float((s.lpips < U.lpips).mean()) for s in seeds[("full", "ours")]]
-num["tiles_full_beats_unc_psnr"] = int(sum(F.psnr[T == t].mean() > U.psnr[T == t].mean() for t in np.unique(T)))
-num["tiles_full_beats_unc_lpips"] = int(sum(F.lpips[T == t].mean() < U.lpips[T == t].mean() for t in np.unique(T)))
-num["tiles_full_beats_v1_psnr"] = int(sum(F.psnr[T == t].mean() > D[("v1", "ours")].psnr[T == t].mean() for t in np.unique(T)))
+num["diff_full_unc_psnr_uprot"] = boot(D[("full", "uncrtaints")].psnr.values - UU.psnr.values, T)
+num["diff_v1_unc_psnr"] = boot(V.psnr.values - U.psnr.values, T)
+num["diff_paste_full_psnr"] = boot(P.psnr.values - F.psnr.values, T)
+num["diff_paste_unc_psnr"] = boot(P.psnr.values - U.psnr.values, T)
+num["p_paste_unc_psnr"] = signflip(P.psnr.values - U.psnr.values, T)
+# near / far targets
+for name, o in [("unc", U), ("v1", V), ("utae", D[("utae", "ours")])]:
+    for tag, m in (("near", ~FAR), ("far", FAR)):
+        num[f"diff_full_{name}_psnr_{tag}"] = boot((F.psnr.values - o.psnr.values)[m], T[m])
+        num[f"diff_full_{name}_psnr_cloud_{tag}"] = boot((F.psnr_cloud.values - o.psnr_cloud.values)[m], T[m])
+        num[f"diff_full_{name}_psnr_obs_{tag}"] = boot((F.psnr_obs.values - o.psnr_obs.values)[m], T[m])
+        for k in ("psnr", "psnr_cloud", "psnr_obs"):   # the sign-flip test and ROI wins for every split
+            dd = (F[k].values - o[k].values)[m]
+            num[f"p_full_{name}_{k}_{tag}"] = signflip(dd, T[m])
+            num[f"rois_full_beats_{name}_{k}_{tag}"] = roi_wins(F[k].values[m], o[k].values[m], T[m])
+for tag, m in (("near", ~FAR), ("far", FAR)):
+    num[f"diff_paste_unc_psnr_{tag}"] = boot((P.psnr.values - U.psnr.values)[m], T[m])
+    num[f"n_{tag}"] = int(m.sum())
+    num[f"rois_{tag}"] = int(len(np.unique(T[m])))
+# sensitivity of the comparison with UnCRtainTS to single ROIs
+dfu = F.psnr.values - U.psnr.values
+loo = {t: float(dfu[T != t].mean()) for t in np.unique(T)}
+num["loo_full_unc_psnr"] = loo
+num["loo_full_unc_psnr_range"] = (min(loo.values()), max(loo.values()))
+num["median_roi_diff_full_unc_psnr"] = float(np.median([dfu[T == t].mean() for t in np.unique(T)]))
+num["diff_full_unc_psnr_clean"] = boot(dfu[CLEAN], T[CLEAN])
+loo_far = {t: float(dfu[FAR & (T != t)].mean()) for t in np.unique(T[FAR])}
+num["loo_full_unc_psnr_far_range"] = (min(loo_far.values()), max(loo_far.values()))
+num["diff_v1_unc_psnr_far"] = boot((V.psnr.values - U.psnr.values)[FAR], T[FAR])
+num["p_v1_unc_psnr_far"] = signflip((V.psnr.values - U.psnr.values)[FAR], T[FAR])
+num["diff_full_unc_psnr_dup"] = float(dfu[~CLEAN].mean())
+# snow on clear input pixels
+if SNOWDF is not None:
+    dfv, dvu = F.psnr.values - V.psnr.values, V.psnr.values - U.psnr.values
+    sn = {"n": int(SNOW.sum()), "frac": float(SNOW.mean()),
+          "per_roi": pd.Series(T[SNOW]).value_counts().to_dict(),
+          "targets_snowy_gt5pct": int((SNOWDF.target_snow.values > 0.05).sum()),
+          "psnr": {k: (float(d.psnr.values[SNOW].mean()), float(d.psnr.values[~SNOW].mean()))
+                   for k, d in [("full", F), ("v1", V), ("unc", U), ("utae", D[("utae", "ours")])]
+                   + [(n, D[(n, "ours")]) for n in TRIVIAL]}}
+    for tag, m in (("snow", SNOW), ("nosnow", ~SNOW), ("nosnow_far", ~SNOW & FAR), ("nosnow_near", ~SNOW & ~FAR)):
+        sn[f"full_unc_{tag}"] = boot(dfu[m], T[m])
+        sn[f"p_full_unc_{tag}"] = signflip(dfu[m], T[m])
+        sn[f"rois_full_unc_{tag}"] = [roi_wins(F.psnr.values[m], U.psnr.values[m], T[m]), int(len(np.unique(T[m])))]
+    sn["full_v1_nosnow"] = boot(dfv[~SNOW], T[~SNOW])
+    sn["rois_full_v1_nosnow"] = roi_wins(F.psnr.values[~SNOW], V.psnr.values[~SNOW], T[~SNOW])
+    sn["v1_unc_snow"] = float(dvu[SNOW].mean())
+    e20 = (T == "europa/ROIs1970/20")
+    sn["europa20"] = {"snow_frac": float(SNOW[e20].mean()),
+                      **{k: float(d.psnr.values[e20 & SNOW].mean()) for k, d in
+                         [("full", F), ("v1", V), ("unc", U)] + [(n, D[(n, "ours")]) for n in TRIVIAL]}}
+    num["snow"] = sn
 
-# ---------------------------------------------------------------- Table 2: ablation ladder (seed 42)
-abl = [("Single composite (v1)", "ts_v1_official"),
-       ("+ cloud-mask input", "ts_mask_official_final"),
-       ("All dates, stacked as channels", "ts_temporal_concat_official_final"),
-       ("All dates, per-pixel attention", "ts_temporal_nodoy_official_final"),
-       ("+ target day of year (full)", "ts_temporal_a08_official")]
-A = {e: ours(e) for _, e in abl}
-AU = {e: ours(e, "uncrtaints") for _, e in abl}
+# ---------------------------------------------------------------- per-ROI table
+REG = {"europa": "Europe", "africa": "Africa", "asiaWest": "W.\\,Asia", "asiaEast": "E.\\,Asia", "america": "America"}
+lines, roi_rows = [], []
+for t in sorted(np.unique(T)):
+    m = T == t
+    reg, roi, tile = t.split("/")
+    lab = f"{REG[reg]} {roi.replace('ROIs', '')}/{tile}" + ("$^\\dagger$" if t in DUP else "")
+    r = {"roi": t, "n": int(m.sum()), "far": float(FAR[m].mean()), "never": float(NEVER[m].mean()),
+         "snow": float(SNOW[m].mean()), "lat": LAT.get(t, float("nan")),
+         "unc": float(U.psnr.values[m].mean()), "v1": float(V.psnr.values[m].mean()),
+         "full": float(F.psnr.values[m].mean())}
+    r["diff"] = r["full"] - r["unc"]
+    roi_rows.append(r)
+    lat = f"{abs(r['lat']):.0f}{'N' if r['lat'] >= 0 else 'S'}"
+    lines.append(f"{lab} & {lat} & {100 * r['far']:.0f} & {100 * r['never']:.0f} & {100 * r['snow']:.0f} & "
+                 f"{r['unc']:.2f} & {r['full']:.2f} & ${r['diff']:+.2f}$ \\\\")
+num["per_roi"] = roi_rows
+(OUT / "tables" / "roi.tex").write_text("\n".join(lines) + "\n")
+
+# ---------------------------------------------------------------- Table: ablation ladder (seed 42)
+abl = [("Single composite", "ts_v1_official", None),
+       ("+ cloud-mask input", "ts_mask_official_final", "prev"),
+       ("All dates, stacked as channels", "ts_temporal_concat_official_final", "prev"),
+       ("All dates, per-pixel attention (ours)", "ts_temporal_a08_official", "prev"),
+       ("\\quad without target DOY in $e$", "ts_temporal_nodoy_official_final", "ts_temporal_a08_official")]
+A = {e: ours(e) for _, e, _ in abl}
 lines, prev = [], None
-for label, e in abl:
+for label, e, against in abl:
     d = A[e]
-    cells = [fmt(d[k].mean(), k) for k in METRICS] + [fmt(AU[e].psnr.mean(), "psnr")]
-    if prev is None:
+    cells = [fmt(d[k].mean(), k) for k in METRICS] + [fmt(d.psnr.values[~FAR].mean(), "psnr"),
+                                                     fmt(d.psnr.values[FAR].mean(), "psnr")]
+    if against is None:
         delta = "--"
     else:
-        m, lo, hi = boot(d.psnr.values - A[prev].psnr.values, T)
-        delta = f"${m:+.2f}$ {{\\scriptsize$[{lo:+.2f},\\,{hi:+.2f}]$}}"
+        o = prev if against == "prev" else against
+        m, lo, hi = boot(d.psnr.values - A[o].psnr.values, T)
+        delta = ci(m, lo, hi)
         num[f"abl_delta_{e}"] = (m, lo, hi)
+        num[f"abl_p_{e}"] = signflip(d.psnr.values - A[o].psnr.values, T)
+        num[f"abl_rois_{e}"] = roi_wins(d.psnr.values, A[o].psnr.values, T)
     lines.append(f"{label} & " + " & ".join(cells) + f" & {delta} \\\\")
-    num[f"abl_{e}"] = {k: float(d[k].mean()) for k in METRICS} | {"psnr_uncrtaints_protocol": float(AU[e].psnr.mean())}
-    prev = e
-num["abl_attn_vs_v1"] = boot(A["ts_temporal_nodoy_official_final"].psnr.values - A["ts_v1_official"].psnr.values, T)
-num["abl_concat_vs_v1"] = boot(A["ts_temporal_concat_official_final"].psnr.values - A["ts_v1_official"].psnr.values, T)
-num["abl_attn_vs_concat"] = boot(A["ts_temporal_nodoy_official_final"].psnr.values - A["ts_temporal_concat_official_final"].psnr.values, T)
+    num[f"abl_{e}"] = {k: float(d[k].mean()) for k in METRICS} | {
+        "psnr_near": float(d.psnr.values[~FAR].mean()), "psnr_far": float(d.psnr.values[FAR].mean())}
+    if against in ("prev", None):
+        prev = e
+att, cat = A["ts_temporal_a08_official"].psnr.values, A["ts_temporal_concat_official_final"].psnr.values
+for tag, m in (("near", ~FAR), ("far", FAR)):
+    num[f"abl_attn_vs_concat_{tag}"] = boot((att - cat)[m], T[m])
+num["abl_attn_vs_v1"] = boot(att - A["ts_v1_official"].psnr.values, T)
 (OUT / "tables" / "ablation.tex").write_text("\n".join(lines) + "\n")
 
-# ---------------------------------------------------------------- Table 3: sampling steps
+# ---------------------------------------------------------------- checkpoint rule and loss replicate
+bvd = {"full": mean2(ours("ts_temporal_a08_official"), ours("ts_temporal_a08_official_s1"), keys=["psnr"]),
+       "v1": mean2(ours("ts_v1_official"), ours("ts_v1_official_s1"), keys=["psnr"])}
+num["ckpt"] = {
+    "full_s1_bestval_psnr": float(ours("ts_temporal_a08_official_s1").psnr.mean()),
+    "v1_s1_bestval_psnr": float(ours("ts_v1_official_s1").psnr.mean()),
+    "full_s1_ep100_psnr": float(seeds[("full", "ours")][1].psnr.mean()),
+    "v1_s1_ep100_psnr": float(seeds[("v1", "ours")][1].psnr.mean()),
+    "full_s42_psnr": float(seeds[("full", "ours")][0].psnr.mean()),
+    "v1_s42_psnr": float(seeds[("v1", "ours")][0].psnr.mean()),
+    "gain_s42": boot(seeds[("full", "ours")][0].psnr.values - seeds[("v1", "ours")][0].psnr.values, T),
+    "gain_s1": boot(seeds[("full", "ours")][1].psnr.values - seeds[("v1", "ours")][1].psnr.values, T),
+    "bestval_gain": boot(bvd["full"].psnr.values - bvd["v1"].psnr.values, T),
+    "bestval_full_psnr": float(bvd["full"].psnr.mean()),
+    "bestval_diff_full_unc": boot(bvd["full"].psnr.values - U.psnr.values, T),
+    "alpha05_gain": boot(ours("ts_temporal_official").psnr.values - ours("ts_v1_official").psnr.values, T),
+    "alpha05_psnr": float(ours("ts_temporal_official").psnr.mean()),
+}
+# effect of the duplicated tiles on our own first (legacy-split) runs, same configuration otherwise
+for leg, off in (("ts_temporal", "ts_temporal_official"), ("ts_v1", "ts_v1_official")):
+    try:
+        a, b = (pd.read_csv(R / e / "ours" / "metrics" / "test_metrics_nfe3.csv") for e in (leg, off))
+        assert (a.patch_id.values == b.patch_id.values).all()
+        dl = a.psnr.values - b.psnr.values
+        num[f"legacy_minus_official_{leg}"] = {"dup": float(dl[~CLEAN].mean()), "clean": float(dl[CLEAN].mean())}
+    except (FileNotFoundError, AssertionError, ValueError, KeyError):
+        pass
+
+# ---------------------------------------------------------------- Table: sampling steps
 lines = []
 for nfe in (1, 3, 5, 10):
     a = ours(S42["full"], nfe=nfe)
-    cells = [fmt(a[k].mean(), k) for k in ("psnr", "ssim", "lpips", "sam")]
+    cells = [fmt(a[k].mean(), k) for k in METRICS]
     try:
         b = ours(S1["full"], nfe=nfe)
         cells.append(fmt(b.psnr.mean(), "psnr"))
@@ -226,74 +419,98 @@ for var, lab in [("off", "off"), ("D15_r0", "15"), ("D30_r0", "30"), ("D60_r0", 
                            "test_pasted": float(tfrac)}
 (OUT / "tables" / "paste.tex").write_text("\n".join(lines) + "\n")
 
-# ---------------------------------------------------------------- stratified by cloud cover
-bins = [0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0001]
-labels = ["$\\le$10", "10--30", "30--50", "50--70", "70--90", "$>$90"]
-cov = F.cloud_coverage.values
-strat = []
-for i, lab in enumerate(labels):
-    m = (cov >= bins[i]) & (cov < bins[i + 1])
-    row = {"bin": lab, "n": int(m.sum())}
-    for key, d in [("full", F), ("paste", D[("paste", "ours")]), ("unc", U), ("v1", D[("v1", "ours")])]:
-        row[f"{key}_psnr"] = float(d.psnr.values[m].mean())
-        row[f"{key}_lpips"] = float(d.lpips.values[m].mean())
-    strat.append(row)
-num["stratified"] = strat
-lines = [f"{r['bin']} & {r['n']} & {r['unc_psnr']:.2f} & {r['full_psnr']:.2f} & {r['paste_psnr']:.2f} & "
-         f"{r['unc_lpips']:.3f} & {r['full_lpips']:.3f} \\\\" for r in strat]
-(OUT / "tables" / "stratified.tex").write_text("\n".join(lines) + "\n")
+# ---------------------------------------------------------------- stratification: temporal gap, never-observed share
+gbins = [(-1, 15, "$\\le$15"), (15, 30, "16--30"), (30, 60, "31--60"), (60, 120, "61--120"), (120, 10**4, "$>$120")]
+gplain = ["≤15", "16–30", "31–60", "61–120", ">120"]
+SER = [("unc", "UnCRtainTS", U), ("v1", "single composite", V), ("full", "ours", F), ("paste", "ours + paste-back", P)]
+gap_rows = []
+for lo, hi, lab in gbins:
+    m = (GAP > lo) & (GAP <= hi)
+    r = {"bin": lab, "n": int(m.sum()), "rois": int(len(np.unique(T[m]))), "never": float(NEVER[m].mean())}
+    for key, _, d in SER + [(n, "", D[(n, "ours")]) for n in TRIVIAL]:
+        r[f"{key}_psnr"] = float(d.psnr.values[m].mean())
+    r["diff_full_unc"] = boot((F.psnr.values - U.psnr.values)[m], T[m])
+    r["p_full_unc"] = signflip((F.psnr.values - U.psnr.values)[m], T[m])
+    r["rois_full_beats_unc"] = roi_wins(F.psnr.values[m], U.psnr.values[m], T[m])
+    gap_rows.append(r)
+num["by_gap"] = gap_rows
+nbins = [(-1, 0, "0"), (0, 0.1, "0--10"), (0.1, 0.5, "10--50"), (0.5, 0.9, "50--90"), (0.9, 1.01, "$>$90")]
+nplain = ["0", "0–10", "10–50", "50–90", ">90"]
+never_rows = []
+for lo, hi, lab in nbins:
+    m = (NEVER > lo) & (NEVER <= hi)
+    r = {"bin": lab, "n": int(m.sum()), "rois": int(len(np.unique(T[m]))), "far": float(FAR[m].mean())}
+    for key, _, d in SER:
+        r[f"{key}_psnr"] = float(d.psnr.values[m].mean())
+    r["diff_full_unc"] = boot((F.psnr.values - U.psnr.values)[m], T[m])
+    r["diff_paste_unc"] = boot((P.psnr.values - U.psnr.values)[m], T[m])
+    r["p_full_unc"] = signflip((F.psnr.values - U.psnr.values)[m], T[m])
+    r["rois_full_beats_unc"] = roi_wins(F.psnr.values[m], U.psnr.values[m], T[m])
+    never_rows.append(r)
+num["by_never"] = never_rows
 
-# ---------------------------------------------------------------- region / season
-reg = F.patch_id.str.split("/").str[0].values
-names = {"europa": "Europe", "africa": "Africa", "asiaWest": "W. Asia", "asiaEast": "E. Asia", "america": "Americas"}
-num["region"] = {names[r]: {"n": int((reg == r).sum()), "full_lpips": float(F.lpips[reg == r].mean()),
-                            "unc_lpips": float(U.lpips[reg == r].mean()), "full_psnr": float(F.psnr[reg == r].mean()),
-                            "unc_psnr": float(U.psnr[reg == r].mean())} for r in names}
-num["season"] = {s: {"n": int((F.season == s).sum()), "full_psnr": float(F.psnr[F.season == s].mean()),
-                     "v1_psnr": float(D[("v1", "ours")].psnr[F.season == s].mean()),
-                     "unc_psnr": float(U.psnr[F.season == s].mean())} for s in ("winter", "spring", "summer", "fall")}
+# ---------------------------------------------------------------- LaTeX macros for LPIPS numbers quoted in the text
+def _ci3(t):
+    return f"${t[0]:+.3f}$ {{\\scriptsize$[{t[1]:+.3f},\\,{t[2]:+.3f}]$}}"
 
-# ---------------------------------------------------------------- figure: stratified + region
+
+macros = {
+    "lpFull": f"{num['main_full']['lpips']:.3f}", "lpUnc": f"{num['main_diagonal_1']['lpips']:.3f}",
+    "lpVone": f"{num['main_v1']['lpips']:.3f}", "lpUtae": f"{num['main_utae']['lpips']:.3f}",
+    "lpPaste": f"{num['main_paste']['lpips']:.3f}",
+    "lpDiffUnc": _ci3(num["diff_full_unc_lpips"]), "lpDiffVone": _ci3(num["diff_full_v1_lpips"]),
+    "lpWinUnc": f"{100 * num['win_full_unc_lpips']:.0f}\\%", "lpRoisUnc": str(num["rois_full_beats_unc_lpips"]),
+    "lpPUnc": f"{num['p_full_unc_lpips']:.3f}",
+    "lpAblMask": f"{num['abl_ts_mask_official_final']['lpips']:.3f}",
+    "lpAblConcat": f"{num['abl_ts_temporal_concat_official_final']['lpips']:.3f}",
+    "lpAblFull": f"{num['abl_ts_temporal_a08_official']['lpips']:.3f}",
+    "lpAblNodoy": f"{num['abl_ts_temporal_nodoy_official_final']['lpips']:.3f}",
+}
+(OUT / "tables" / "lpips_macros.tex").write_text(
+    "% generated by scripts/paper_tables.py\n" + "".join(f"\\newcommand{{\\{k}}}{{{v}}}\n" for k, v in macros.items()))
+
 import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 plt.rcParams.update({"font.family": "serif", "font.size": 8, "axes.spines.top": False, "axes.spines.right": False})
-TEAL, ORANGE, GREY = "#0E7C86", "#D9822B", "#8A9AA9"
-fig, ax = plt.subplots(1, 2, figsize=(6.9, 2.0), gridspec_kw={"width_ratios": [1.25, 1]})
-x = np.arange(len(strat))
-g1 = [r["full_psnr"] - r["unc_psnr"] for r in strat]
-g2 = [r["paste_psnr"] - r["unc_psnr"] for r in strat]
-ax[0].bar(x - 0.19, g1, 0.36, color=TEAL, label="ours")
-ax[0].bar(x + 0.19, g2, 0.36, color=ORANGE, label="ours + paste-back")
-ax[0].axhline(0, color="k", lw=0.8)
-plain = ["≤10", "10–30", "30–50", "50–70", "70–90", ">90"]
-ax[0].set_xticks(x, [f"{lab}%\nn={r['n']}" for lab, r in zip(plain, strat)], fontsize=6.5)
-for xi, (a_, b_) in enumerate(zip(g1, g2)):
-    for off, v in ((-0.19, a_), (0.19, b_)):
-        ax[0].text(xi + off, v + (0.08 if v >= 0 else -0.08), f"{v:+.1f}", ha="center",
-                   va="bottom" if v >= 0 else "top", fontsize=5.5, color="#333333")
-ax[0].set_ylim(min(g1 + g2) - 0.6, max(g1 + g2) + 0.6)
-ax[0].set_ylabel("PSNR gain over\nUnCRtainTS (dB)")
-ax[0].set_xlabel("mean cloud cover of the 3 input dates")
-ax[0].legend(frameon=False, loc="lower right", fontsize=6.5)
-ax[0].set_title("(a) PSNR difference by cloud cover", fontsize=8)
-rk = ["Europe", "Africa", "W. Asia", "E. Asia", "Americas"]
-xr = np.arange(len(rk))
-ax[1].bar(xr - 0.19, [num["region"][r]["unc_lpips"] for r in rk], 0.36, color=GREY, label="UnCRtainTS")
-ax[1].bar(xr + 0.19, [num["region"][r]["full_lpips"] for r in rk], 0.36, color=TEAL, label="ours")
-ax[1].set_xticks(xr, [f"{r}\nn={num['region'][r]['n']}" for r in rk], fontsize=6.5)
-ax[1].set_ylabel("LPIPS (lower is better)")
-ax[1].legend(frameon=False, fontsize=6.5)
-ax[1].set_title("(b) Perceptual error by region", fontsize=8)
+COL = {"full": "#257de0", "unc": "#f47230", "v1": "#00b894", "paste": "#f2a600"}   # validated categorical slots
+INK = "#222222"
+fig, ax = plt.subplots(1, 2, figsize=(6.9, 1.95), gridspec_kw={"width_ratios": [1.15, 1]})
+x = np.arange(len(gap_rows))
+for key, lab, _ in SER:
+    y = [r[f"{key}_psnr"] for r in gap_rows]
+    ax[0].plot(x, y, "-o", color=COL[key], lw=2, ms=4.5, label=lab, mec="white", mew=0.8, zorder=3)
+ax[0].set_xticks(x, [f"{g}\nn={r['n']}" for g, r in zip(gplain, gap_rows)], fontsize=6.5)
+ax[0].set_xlabel("days from the target to the nearest input date")
+ax[0].set_ylabel("PSNR (dB)")
+ax[0].grid(axis="y", color="#e6e6e6", lw=0.6, zorder=0)
+ax[0].legend(frameon=False, fontsize=6.5, loc="lower left")
+ax[0].set_title("(a) PSNR by temporal gap", fontsize=8)
+xn = np.arange(len(never_rows))
+for off, key, lab, c in ((-0.19, "diff_full_unc", "ours", COL["full"]),
+                         (0.19, "diff_paste_unc", "ours + paste-back", COL["paste"])):
+    m = np.array([r[key][0] for r in never_rows])
+    lo = m - np.array([r[key][1] for r in never_rows])
+    hi = np.array([r[key][2] for r in never_rows]) - m
+    ax[1].bar(xn + off, m, 0.36, color=c, label=lab, zorder=3)
+    ax[1].errorbar(xn + off, m, yerr=[lo, hi], fmt="none", ecolor=INK, elinewidth=0.8, capsize=1.5, zorder=4)
+ax[1].axhline(0, color=INK, lw=0.8)
+ax[1].set_xticks(xn, [f"{g}%\nn={r['n']}\n{r['rois']} ROIs" for g, r in zip(nplain, never_rows)], fontsize=6)
+ax[1].set_xlabel("share of the patch cloudy in every input")
+ax[1].set_ylabel("PSNR difference to\nUnCRtainTS (dB)")
+ax[1].grid(axis="y", color="#e6e6e6", lw=0.6, zorder=0)
+ax[1].legend(frameon=False, fontsize=6.5, loc="upper left")
+ax[1].set_title("(b) Difference by never-observed share", fontsize=8)
 fig.tight_layout(pad=0.3)
 (OUT / "figures").mkdir(parents=True, exist_ok=True)
 fig.savefig(OUT / "figures" / "stratified.pdf", bbox_inches="tight")
 
 (OUT / "numbers.json").write_text(json.dumps(num, indent=1))
 for k, v in num.items():
-    if k not in ("stratified", "region", "season"):
+    if k not in ("by_gap", "by_never", "per_roi", "loo_full_unc_psnr"):
         print(k, v)
-print("stratified", json.dumps(strat, indent=None))
-print("region", json.dumps(num["region"]))
-print("season", json.dumps(num["season"]))
+for k in ("by_gap", "by_never", "per_roi"):
+    print(k)
+    for r in num[k]:
+        print("  ", {a: (round(b, 3) if isinstance(b, float) else b) for a, b in r.items()})

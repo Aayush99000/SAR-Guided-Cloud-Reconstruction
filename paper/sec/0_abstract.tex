@@ -1,17 +1,10 @@
 \begin{abstract}
-Clouds hide much of the land surface in any single optical satellite image.
-Cloud removal methods therefore combine several cloudy dates, or add cloud-penetrating synthetic aperture radar (SAR).
-Diffusion bridges guided by SAR give sharp reconstructions from one cloudy date, but they ignore the rest of the time series.
-We extend a SAR-guided bridge to time series.
-A shared encoder reads each input date with its cloud mask, SAR image and offset from the target date.
-Per-pixel attention, biased against cloudy dates, fuses the dates at three scales, and the target's day of year conditions the network.
-We test on SEN12MS-CR-TS (4 bands, 3 input dates), keeping the target date out of the inputs and re-running released baselines on identical samples.
-Temporal fusion adds $+1.76$\dB PSNR to the same bridge fed a single composite, and the gain holds in all 13 test regions.
-Against UnCRtainTS, PSNR is tied overall ($+0.53$\dB, 95\% interval $[-1.29, +2.40]$).
-Three test regions have byte-identical copies in the released training data.
-On the remaining ten our model leads by $+1.25$\dB, and by $+1.53$\dB $[+0.23, +2.96]$ with a date-gated paste-back of clear input pixels.
-LPIPS falls from 0.262 to 0.169 and is lower on 81\% of patches.
-Gains are largest under the heaviest cloud, while nearly clear inputs still favour the regression baseline.
-An ablation shows that how the dates are fused matters as much as having them.
-One sampling step is as accurate as three.
+Clouds interrupt optical satellite time series, and recent models fill them by combining several cloudy Sentinel-2 dates with cloud-penetrating Sentinel-1 radar.
+We ask how such a model should use the cloudy dates, and what the standard benchmark for the task measures.
+We give a SAR--optical restoration network for the four 10\,m bands a shared per-date encoder and per-pixel attention over dates, biased by where each date is cloudy.
+On SEN12MS-CR-TS this adds 1.8\dB PSNR (95\% interval 1.2 to 2.3) to the same backbone fed a composite of the dates, on all 13 test regions.
+The benchmark's standard sampling, however, makes the target one of the inputs for 32\% of test patches, breaks ties among equally clear targets (85\% of patches) with a CPU-dependent sort, and takes all inputs from January and February: a third of the targets lie more than 60 days from every input, and on 12\% of patches the inputs show snow that the targets do not.
+Under a protocol that excludes the target and re-runs the released baselines on identical, frozen samples, our model ties UnCRtainTS overall ($+0.5$\dB, interval $-1.3$ to $+2.4$).
+It leads by 3.2\dB on targets more than 60 days away (7 of 11 regions), also without snow, and its overall mean rests on one snowy region where it erases snow that UnCRtainTS keeps.
+We release the frozen test dates.
 \end{abstract}

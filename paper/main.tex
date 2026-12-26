@@ -29,8 +29,9 @@
 \makeatother
 \newcommand{\dB}{\,dB\xspace}
 \newcommand{\ci}[2]{{\scriptsize$[#1,\,#2]$}}
+\input{tables/lpips_macros}   % LPIPS numbers quoted in the text (scripts/paper_tables.py)
 
-\title{Attending Across Dates: Temporal Diffusion Bridges for\\SAR-Guided Cloud Removal in Satellite Time Series}
+\title{Which Date to Trust? Cloud-Aware Temporal Attention for\\SAR--Optical Cloud Removal, and What SEN12MS-CR-TS Measures}
 
 \author{Anonymous EarthVision submission\\
 Paper ID \paperID}
@@ -41,10 +42,11 @@ Paper ID \paperID}
 \input{sec/0_abstract}
 \input{sec/1_intro}
 \input{sec/2_related}
-\input{sec/3_method}
-\input{sec/4_setup}
-\input{sec/5_results}
-\input{sec/6_conclusion}
+\input{sec/3_protocol}
+\input{sec/4_method}
+\input{sec/5_setup}
+\input{sec/6_results}
+\input{sec/7_conclusion}
 
 {
     \small

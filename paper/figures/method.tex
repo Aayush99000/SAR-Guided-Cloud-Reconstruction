@@ -81,8 +81,8 @@
 \node[tile] (pred) at (12.35,1.0) {\includegraphics[width=\T]{figures/method/pred.jpg}};
 \node[ttl, above=0pt of pred] {$\hat x_0$};
 \draw[arr] (D0.east) -- (pred.west);
-\node[lab, below=1pt of pred, text width=1.6cm] {3 sampler steps\\(1 is nearly as good)};
-\node[lab, anchor=north west] at (8.3,2.0) {denoiser $f_\theta(x_t,t)\to\hat x_0$\\4 bands, 129\,M parameters};
+\node[lab, below=1pt of pred, text width=1.6cm] {1 or 3 steps\\(same accuracy)};
+\node[lab, anchor=north west] at (8.3,2.0) {network $f_\theta(x_t,t,c)\to\hat x_0$\\4 bands, 129\,M parameters};
 
 % ------------------------------------------------------------------ legend
 \node[blk, align=left, text width=3.5cm, anchor=north west] (leg) at (13.2,3.55)

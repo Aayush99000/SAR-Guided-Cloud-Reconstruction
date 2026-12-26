@@ -177,10 +177,18 @@ class TemporalEncoder(nn.Module):
             h = blk(h + self.date_proj[i](e).to(h.dtype)[:, :, None, None])
             # log(clear fraction): −∞-like for fully cloudy pixels, 0 for clear ones
             bias = torch.log((1.0 - cloudy).clamp_min(1e-4))
+            if "no_bias" in PROBES:
+                bias = torch.zeros_like(bias)
             if change_mag is not None:
                 bias = bias + self.change_gate[i](change_mag)    # learned trust from radar change
             levels.append((h.unflatten(0, (B, T)), bias.unflatten(0, (B, T))))
         return levels
+
+
+# Test-time probes, set by train/evaluate.py --probe and empty otherwise:
+#   "no_bias"  drop the log clear-fraction bias from the attention logits
+#   "no_null"  remove the null token from the softmax
+PROBES: set = set()
 
 
 class TemporalFusion(nn.Module):
@@ -215,6 +223,9 @@ class TemporalFusion(nn.Module):
         k, v = self.kv(_channel_norm(feats.flatten(0, 1))).view(B, T, 2, nh, d, H, W).unbind(2)
         scale = d ** -0.5
         logits = (q * k).sum(3) * scale + bias.to(q.dtype)                        # (B, T, nh, H, W)
+        if "no_null" in PROBES:
+            w = logits.float().softmax(dim=1).to(v.dtype)                                 # (B, T, nh, H, W)
+            return h + self.proj((w[:, :, :, None] * v).sum(1).reshape(B, C, H, W))
         null = (q[:, 0] * self.null_k.to(q.dtype)[None, :, :, None, None]).sum(2) * scale   # (B, nh, H, W)
         w = torch.cat([logits, null[:, None]], dim=1).float().softmax(dim=1).to(v.dtype)    # (B, T+1, nh, H, W)
         null_v = self.null_v[None] + self.null_v_cond(cond.float()).view(B, nh, d)      # (B, nh, d)

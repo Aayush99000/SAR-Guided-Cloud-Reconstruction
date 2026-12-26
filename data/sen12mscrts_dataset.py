@@ -32,6 +32,13 @@ include_target_sar
     acquisition at the date being reconstructed is a realistic input; the
     optical target itself is never shown.  This changes the task relative to
     UnCRtainTS (which uses SAR from the input dates only) and must be reported.
+test_selection_manifest
+    CSV from scripts/protocol_manifest.py with each test patch's target and
+    input indices (columns protocol, patch_id, target_t, input_t).  When set,
+    the test split takes its dates from this file instead of re-selecting them.
+    The "least_cloudy" rule is ambiguous on most test patches (several dates
+    with zero cloud), and np.argsort breaks those ties differently on
+    different CPUs, so a frozen list is the only reproducible protocol.
 min_input_cov / max_input_cov
     Inputs are drawn only from dates whose coverage lies in this range
     (UnCRtainTS ``min_cov`` / ``max_cov``).  If a location has fewer than
@@ -54,6 +61,7 @@ Normalisation follows UnCRtainTS ``rescale_method='default'``:
 
 from __future__ import annotations
 
+import csv
 import json
 import logging
 import os
@@ -151,6 +159,7 @@ class SEN12MSCRTSDataset(Dataset):
         regions: Optional[Sequence[str]] = None,
         split_protocol: str = "official",
         pack_dir: Optional[str | Path] = None,
+        test_selection_manifest: Optional[str | Path] = None,
     ) -> None:
         if split not in ("train", "val", "test"):
             raise ValueError(f"split must be train/val/test, got {split!r}")
@@ -252,6 +261,10 @@ class SEN12MSCRTSDataset(Dataset):
                 else:
                     n_skipped += 1
 
+        self._frozen: Optional[Dict[str, Tuple[int, List[int]]]] = None
+        if test_selection_manifest and split == "test":
+            self._frozen = self._load_frozen(Path(test_selection_manifest))
+
         self._masks_cache: Dict[int, np.ndarray] = {}
         self._pack_cache: Dict[Tuple[int, str], Tuple[int, int, Tuple[int, ...], np.dtype]] = {}
         log.info(
@@ -296,6 +309,36 @@ class SEN12MSCRTSDataset(Dataset):
     # ------------------------------------------------------------------
     # I/O
     # ------------------------------------------------------------------
+
+    def _load_frozen(self, path: Path) -> Dict[str, Tuple[int, List[int]]]:
+        """Read the frozen test selection for this dataset's protocol and check it covers every patch."""
+        if not path.is_absolute():
+            path = Path(__file__).resolve().parent.parent / path
+        proto = "ours" if self.exclude_target else "uncrtaints"
+        with open(path, newline="") as f:
+            frozen = {r["patch_id"]: (int(r["target_t"]), [int(t) for t in r["input_t"].split()])
+                      for r in csv.DictReader(f) if r["protocol"] == proto}
+        missing = [k for k in map(self._patch_key, range(len(self._index))) if k not in frozen]
+        if missing:
+            raise ValueError(f"{len(missing)} test patches missing from {path} ({proto}), e.g. {missing[:3]}")
+        log.info("Test dates frozen from %s (%s protocol, %d patches)", path, proto, len(frozen))
+        return frozen
+
+    def _patch_key(self, idx: int) -> str:
+        t_idx, row = self._index[idx]
+        tile = self._tiles[t_idx]
+        return f"{tile['key']}/p{int(tile['patch_ids'][row])}"
+
+    def selection(self, idx: int) -> Tuple[int, List[int], bool]:
+        """(target index, input indices, coverage_match) of sample idx."""
+        t_idx, row = self._index[idx]
+        tile = self._tiles[t_idx]
+        if self._frozen is None:
+            return self._select(tile["coverage"][row], tile["valid"][row])
+        target, inputs = self._frozen[self._patch_key(idx)]
+        cov = tile["coverage"][row]
+        in_range = all(self.min_input_cov <= cov[t] <= self.max_input_cov for t in inputs)
+        return target, inputs, bool(cov[target] <= self.clear_thresh) and in_range
 
     def _masks(self, t_idx: int) -> np.ndarray:
         m = self._masks_cache.get(t_idx)
@@ -363,7 +406,7 @@ class SEN12MSCRTSDataset(Dataset):
         tile = self._tiles[t_idx]
         patch = int(tile["patch_ids"][row])
         coverage = tile["coverage"][row]
-        target, inputs, coverage_match = self._select(coverage, tile["valid"][row])
+        target, inputs, coverage_match = self.selection(idx)
         h, w = tile["hw"]
 
         clean = self._optical(t_idx, target, row)
@@ -455,4 +498,5 @@ class SEN12MSCRTSDataset(Dataset):
             regions=list(ts.regions) if ts.get("regions") else None,
             split_protocol=ts.get("split_protocol", "official"),
             pack_dir=cfg.paths.get("ts_pack_dir", None),
+            test_selection_manifest=ts.get("test_selection_manifest") if split == "test" else None,
         )

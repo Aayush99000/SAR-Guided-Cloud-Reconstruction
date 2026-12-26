@@ -17,9 +17,11 @@ It zero-pads the image borders, which pulls edge windows down slightly;
 ``ssim_ref`` is scikit-image's reference implementation (borders cropped),
 reported alongside it for comparison with published numbers.
 
-LPIPS requires the ``lpips`` package and operates on the first 3 channels
-(RGB proxy).  A module-level cache avoids re-loading the VGG weights on
-each call.
+LPIPS requires the ``lpips`` package.  Inputs follow the project's band order
+(B2, B3, B4[, B8, ...] = blue, green, red, ...), so LPIPS is fed channels
+(2, 1, 0) to give the network the RGB order it was trained on.  Until
+2026-12-26 it was fed channels [:3], i.e. BGR; results before that date carry
+that LPIPS.  A module-level cache avoids re-loading the network on each call.
 """
 
 from __future__ import annotations
@@ -173,8 +175,11 @@ def sam(pred: torch.Tensor, target: torch.Tensor, eps: float = 1e-8) -> float:
 # LPIPS  (Learned Perceptual Image Patch Similarity)
 # ---------------------------------------------------------------------------
 
-# Module-level cache: keyed by (net_name, device_str) to avoid reloading VGG.
+# Module-level cache: keyed by (net_name, device_str) to avoid reloading the net.
 _lpips_cache: Dict[str, object] = {}
+
+# Channels of a (B2, B3, B4, ...) tensor that form R, G, B.
+LPIPS_RGB = (2, 1, 0)
 
 
 def _get_lpips_fn(net: str, device: torch.device):
@@ -198,7 +203,8 @@ def lpips_score(
 ) -> float:
     """Learned Perceptual Image Patch Similarity (lower is better).
 
-    Operates on the **first 3 channels** of the input tensors (treated as RGB).
+    Uses channels ``LPIPS_RGB`` = (2, 1, 0), i.e. B4, B3, B2 = red, green,
+    blue for inputs in the project's band order (B2, B3, B4, ...).
     Requires the ``lpips`` package::
 
         pip install lpips
@@ -206,16 +212,17 @@ def lpips_score(
     Falls back to RGB MAE if the package is not installed.
 
     Args:
-        pred, target: (B, C, H, W) in [0, 1].  Only first 3 channels used.
-        net:          Backbone network: ``"vgg"`` (default) or ``"alex"``.
+        pred, target: (B, C, H, W) in [0, 1], C >= 3, band order B2, B3, B4, ...
+        net:          Backbone network: ``"alex"`` (default) or ``"vgg"``.
 
     Returns:
         Mean LPIPS score across the batch.  Lower = more perceptually similar.
     """
     with torch.no_grad():
         # LPIPS internally expects [-1, 1]; rescale from [0, 1]
-        p3 = pred[:, :3].float() * 2.0 - 1.0
-        t3 = target[:, :3].float() * 2.0 - 1.0
+        rgb = list(LPIPS_RGB)
+        p3 = pred[:, rgb].float() * 2.0 - 1.0
+        t3 = target[:, rgb].float() * 2.0 - 1.0
 
         fn = _get_lpips_fn(net, pred.device)
         if fn is not None:
@@ -244,7 +251,7 @@ def compute_metrics(
                        When provided, adds ``psnr_cloud`` and ``mae_cloud``
                        (metrics restricted to cloud-covered pixels).
         use_lpips:     Whether to run LPIPS (slow; requires lpips package).
-        lpips_net:     ``"vgg"`` or ``"alex"`` (only used when use_lpips=True).
+        lpips_net:     ``"alex"`` or ``"vgg"`` (only used when use_lpips=True).
 
     Returns:
         Dict with keys: psnr, ssim, mae, sam[, psnr_cloud, mae_cloud, lpips].

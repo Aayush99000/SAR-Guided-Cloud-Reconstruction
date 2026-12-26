@@ -444,89 +444,96 @@ def print_nfe_sweep_table(
 def run_inference(
     bridge:    DiffusionBridge,
     loader:    DataLoader,
-    nfe:       int,
+    nfe_list:  List[int],
     cfg,
     device:    torch.device,
     viz_dir:   Path,
     viz_every: int,
     use_lpips: bool,
     use_amp:   bool,
-) -> Tuple[List[dict], Dict[str, float]]:
-    """Run bridge.sample() over the full loader at ``nfe`` steps.
+    probes:    Tuple[str, ...] = (),
+) -> Dict[int, Tuple[List[dict], Dict[str, float]]]:
+    """Run bridge.sample() over the loader once, at every NFE in ``nfe_list``.
+
+    Each batch is sampled at all NFE values before the next one is loaded, so
+    the test set is read once however many NFE values are scored (loading the
+    GeoTIFFs dominates the run time).  Results equal separate runs per NFE.
 
     Returns:
-        records:      List of per-sample dicts (metrics + metadata + nfe).
-        global_means: Mean of all metrics across the test set.
+        {nfe: (records, global_means)}: per-sample dicts (metrics + metadata +
+        nfe) and the mean of every metric over the test set.
     """
     amp_dtype = torch.bfloat16 if use_amp else torch.float32
-    records:  List[dict] = []
-    global_agg = MetricAggregator()
+    records:  Dict[int, List[dict]] = {n: [] for n in nfe_list}
+    aggs:     Dict[int, MetricAggregator] = {n: MetricAggregator() for n in nfe_list}
     sample_idx = 0
 
-    iterable = tqdm(loader, desc=f"NFE={nfe}", unit="batch") if _TQDM else loader
+    iterable = tqdm(loader, desc=f"NFE={nfe_list}", unit="batch") if _TQDM else loader
 
     for batch in iterable:
         x_cloudy   = batch["cloudy"].to(device, non_blocking=True)
         x_clean    = batch["clean"].to(device, non_blocking=True)
         sar        = batch["sar"].to(device, non_blocking=True)
+        if "sar_mean" in probes:   # keep each channel's level, remove all spatial structure
+            sar = sar.mean(dim=(-2, -1), keepdim=True).expand_as(sar).contiguous()
         cloud_mask = batch.get("cloud_mask")
         if cloud_mask is not None:
             cloud_mask = cloud_mask.to(device, non_blocking=True)
         metadata: List[dict] = batch.get("metadata", [{} for _ in range(x_cloudy.shape[0])])
-
-        # --- Inference ---
-        with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
-            x_pred = bridge.sample(
-                x_cloudy, sar,
-                cloud_mask=cloud_mask,
-                num_steps=nfe,
-                composite=cfg.data.get("composite_output", True),
-                temporal=bridge.temporal_inputs(batch),
-            )
-
-        x_pred_f  = x_pred.float().clamp(0.0, 1.0)
         x_clean_f = x_clean.float().clamp(0.0, 1.0)
 
-        # --- Per-sample metrics ---
-        sample_metrics = per_sample_metrics(
-            x_pred_f, x_clean_f, cloud_mask, use_lpips=use_lpips,
-        )
-
-        # --- Record results + metadata ---
-        for i, m in enumerate(sample_metrics):
-            meta = metadata[i] if i < len(metadata) else {}
-            coverage = float(meta.get("cloud_coverage", 0.5))
-
-            rec: dict = {
-                "patch_id":       meta.get("patch_id", f"{sample_idx + i}"),
-                "nfe":            nfe,
-                "cloud_coverage": coverage,
-                "season":         meta.get("season", ""),
-                "roi":            meta.get("roi", ""),
-                **m,
-            }
-            records.append(rec)
-            global_agg.update(m)
-
-            # --- Visualisation ---
-            if viz_every > 0 and (sample_idx + i) % viz_every == 0:
-                strip_path = viz_dir / f"nfe{nfe}" / f"sample_{sample_idx + i:05d}.png"
-                save_comparison_strip(
-                    sar=sar[i],
-                    cloudy=x_cloudy[i],
-                    pred=x_pred_f[i],
-                    clean=x_clean_f[i],
-                    save_path=strip_path,
-                    cloud_mask=cloud_mask[i : i + 1] if cloud_mask is not None else None,
-                    psnr_val=m.get("psnr"),
-                    ssim_val=m.get("ssim"),
-                    sam_val=m.get("sam"),
-                    coverage=coverage,
+        for nfe in nfe_list:
+            # --- Inference ---
+            with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
+                x_pred = bridge.sample(
+                    x_cloudy, sar,
+                    cloud_mask=cloud_mask,
+                    num_steps=nfe,
+                    composite=cfg.data.get("composite_output", True),
+                    temporal=bridge.temporal_inputs(batch),
                 )
+            x_pred_f = x_pred.float().clamp(0.0, 1.0)
+
+            # --- Per-sample metrics ---
+            sample_metrics = per_sample_metrics(
+                x_pred_f, x_clean_f, cloud_mask, use_lpips=use_lpips,
+            )
+
+            # --- Record results + metadata ---
+            for i, m in enumerate(sample_metrics):
+                meta = metadata[i] if i < len(metadata) else {}
+                coverage = float(meta.get("cloud_coverage", 0.5))
+
+                rec: dict = {
+                    "patch_id":       meta.get("patch_id", f"{sample_idx + i}"),
+                    "nfe":            nfe,
+                    "cloud_coverage": coverage,
+                    "season":         meta.get("season", ""),
+                    "roi":            meta.get("roi", ""),
+                    **m,
+                }
+                records[nfe].append(rec)
+                aggs[nfe].update(m)
+
+                # --- Visualisation ---
+                if viz_every > 0 and (sample_idx + i) % viz_every == 0:
+                    strip_path = viz_dir / f"nfe{nfe}" / f"sample_{sample_idx + i:05d}.png"
+                    save_comparison_strip(
+                        sar=sar[i],
+                        cloudy=x_cloudy[i],
+                        pred=x_pred_f[i],
+                        clean=x_clean_f[i],
+                        save_path=strip_path,
+                        cloud_mask=cloud_mask[i : i + 1] if cloud_mask is not None else None,
+                        psnr_val=m.get("psnr"),
+                        ssim_val=m.get("ssim"),
+                        sam_val=m.get("sam"),
+                        coverage=coverage,
+                    )
 
         sample_idx += x_cloudy.shape[0]
 
-    return records, global_agg.compute()
+    return {n: (records[n], aggs[n].compute()) for n in nfe_list}
 
 
 # ---------------------------------------------------------------------------
@@ -540,6 +547,8 @@ def evaluate(cfg, args: argparse.Namespace) -> None:
 
     # --- Dataset ---
     test_ds = build_dataset(cfg, split="test")
+    if args.limit:
+        test_ds = torch.utils.data.Subset(test_ds, range(min(args.limit, len(test_ds))))
     test_loader = DataLoader(
         test_ds,
         batch_size=args.batch_size or cfg.training.batch_size,
@@ -553,6 +562,11 @@ def evaluate(cfg, args: argparse.Namespace) -> None:
     # --- Model ---
     ckpt_path = Path(args.ckpt)
     bridge    = load_model(ckpt_path, cfg, device)
+    if args.probe:
+        from models.backbone import temporal as _temporal
+        _temporal.PROBES.clear()
+        _temporal.PROBES.update(p for p in args.probe if p != "sar_mean")
+        log.info("Test-time probes: %s", ", ".join(args.probe))
 
     # --- Output directories ---
     out_root = Path(args.out_dir) if args.out_dir else Path(cfg.paths.output_root) / "eval"
@@ -570,21 +584,22 @@ def evaluate(cfg, args: argparse.Namespace) -> None:
     # =====================================================================
     # Per-NFE evaluation loop
     # =====================================================================
+    log.info("Running inference at NFE=%s (one pass over the test set) ...", nfe_list)
+    results = run_inference(
+        bridge=bridge,
+        loader=test_loader,
+        nfe_list=nfe_list,
+        cfg=cfg,
+        device=device,
+        viz_dir=viz_dir,
+        viz_every=args.viz_every,
+        use_lpips=args.lpips,
+        use_amp=use_amp,
+        probes=tuple(args.probe),
+    )
+
     for nfe in nfe_list:
-        log.info("Running inference at NFE=%d ...", nfe)
-
-        records, global_means = run_inference(
-            bridge=bridge,
-            loader=test_loader,
-            nfe=nfe,
-            cfg=cfg,
-            device=device,
-            viz_dir=viz_dir,
-            viz_every=args.viz_every,
-            use_lpips=args.lpips,
-            use_amp=use_amp,
-        )
-
+        records, global_means = results[nfe]
         sweep_results[nfe] = global_means
 
         # --- Stratification ---
@@ -708,6 +723,15 @@ def _parse_args() -> Tuple[argparse.Namespace, List[str]]:
     parser.add_argument(
         "--out-dir", default=None, metavar="DIR",
         help="Output root for CSV and visualisations (overrides config)",
+    )
+    parser.add_argument(
+        "--limit", type=int, default=0, metavar="N",
+        help="Score only the first N test samples (smoke test)",
+    )
+    parser.add_argument(
+        "--probe", nargs="*", default=[], choices=["no_bias", "no_null", "sar_mean"],
+        help="Test-time probes: drop the clear-fraction attention bias, drop the null token, "
+             "or replace each SAR channel by its patch mean",
     )
     parser.add_argument(
         "--batch-size", type=int, default=None, metavar="N",

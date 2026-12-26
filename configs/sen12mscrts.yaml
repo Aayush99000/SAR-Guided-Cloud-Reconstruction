@@ -32,6 +32,9 @@ data:
     eval_input_policy: first
     eval_min_input_cov: 0.0       # eval protocol unchanged (UnCRtainTS defaults)
     eval_max_input_cov: 1.0
+    # Frozen test dates (scripts/protocol_manifest.py). "least_cloudy" ties on most test
+    # patches and np.argsort breaks ties differently on different CPUs.
+    test_selection_manifest: results/protocol/test_manifest.csv
     # official = UnCRtainTS split: the 13 test tiles never train (train/ holds copies
     # of three of them) and the 5 official val tiles are held out.  legacy = runs
     # before Nov 2026 (bridge_ts_<exp> without _official): all of train/, last tile

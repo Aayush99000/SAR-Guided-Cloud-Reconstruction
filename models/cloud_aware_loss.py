@@ -266,7 +266,10 @@ class CloudAwareLoss(nn.Module):
         # LPIPS perceptual loss — forces realistic texture, combats mean-regression
         if self.lambda_lpips > 0.0:
             lpips_fn = self._get_lpips(pred.device)
-            # LPIPS expects [-1, 1]; use first 3 channels (B, G, R visible bands)
+            # LPIPS expects [-1, 1].  Channels [:3] are B2, B3, B4, i.e. BGR, while
+            # LPIPS was trained on RGB.  Kept as is so that new runs (e.g. a seed-42
+            # retrain) match the trained checkpoints; the evaluation metric in
+            # utils/metrics.py uses RGB order (LPIPS_RGB).
             p3 = pred[:, :3].float() * 2.0 - 1.0
             t3 = target[:, :3].float() * 2.0 - 1.0
             with torch.cuda.amp.autocast(enabled=False):

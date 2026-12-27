@@ -1,34 +1,33 @@
-\begin{table*}[t]
+\begin{table}[t]
   \centering
-  \small
-  \setlength{\tabcolsep}{4.5pt}
-  \begin{tabular}{@{}lcccccccc@{}}
+  \footnotesize
+  \setlength{\tabcolsep}{2.2pt}
+  \begin{tabular}{@{}lrcccc@{}}
     \toprule
-    & \multicolumn{7}{c}{our protocol (target not among the inputs)} & UnCRtainTS prot. \\
-    \cmidrule(lr){2-8}\cmidrule(l){9-9}
-    & \multicolumn{3}{c}{PSNR$\uparrow$} & & & & & \\
-    \cmidrule(lr){2-4}
-    Method & all & never obs. & observed & RMSE$\downarrow$ & SSIM$\uparrow$ & SAM$\downarrow$ & LPIPS$\downarrow$ & PSNR$\uparrow$ \\
+    & & \multicolumn{3}{c}{temporal $-$ UnCRtainTS} & comp.\ $-$ \\
+    \cmidrule(lr){3-5}
+    Subset & $n$ & $\Delta$ [95\% int.] & ROIs & $p$ & UnCRt. \\
     \midrule
-    \tableinput{tables/main.tex}
+    \tableinput{tables/diffs.tex}
     \bottomrule
   \end{tabular}
-  \caption{\textbf{Comparison on SEN12MS-CR-TS} (B2, B3, B4, B8 at 10\,m, $T{=}3$, 3{,}716 test patches, frozen test dates).
-  \emph{Never obs.}: pixels cloudy in all three inputs; \emph{observed}: the rest. Means over patches; RMSE in reflectance units.
-  Released UnCRtainTS and U-TAE weights are re-run on our samples; they read 13 bands but no cloud masks or target date (\cref{sec:setup}).
-  Our rows average two seeds, and $\pm$ is half the difference between their PSNRs (not an uncertainty).
-  Bold: best in each column of our protocol.
-  In the last column the target can itself be an input, which rewards copying: the trivial baselines then reproduce it exactly on 31--32\% of patches ($\infty$; \cref{sec:protocol}).}
-  \label{tab:main}
-\end{table*}
+  \caption{\textbf{Paired PSNR differences} (dB, our protocol) with 95\% ROI-bootstrap intervals, ROIs ahead (of those with ${\ge}20$ patches) and sign-flip $p$-values.
+  \emph{Fully observed}: no never-observed pixels. \emph{Comp.}: composite network. \emph{UnCRt.}: UnCRtainTS.
+  $\Delta$ minus the last column gives temporal $-$ composite.
+  Far targets: $p{=}0.03$ with the two Marmara ROIs, 90\,km apart, as one cluster.}
+  \label{tab:diffs}
+\end{table}
 
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=0.94\textwidth]{figures/qualitative.pdf}
-  \caption{\textbf{Examples} from the test set (our seed-1 model), chosen by hand: Australia 1868/73$^\dagger$, whose least cloudy input is 40 days from the target (row 1); Europe 2017/63, which no input observes, with a June target (row 2); and a failure in Africa 2017/32$^\dagger$ (row 3; $^\dagger$ as in \cref{tab:roi}). Our per-patch PSNR gain over UnCRtainTS is at the 84th and 93rd percentile on rows 1--2 and the 14th on row 3.
-  RGB is B4, B3, B2, stretched linearly between the target's 1st and 99th percentiles; inputs raise the upper limit to their own 99th percentile.
-  SAR shows input $t_1$ as R\,=\,VV, G\,=\,mean, B\,=\,VH.
-  Labels give each input's cloud cover and each output's PSNR / LPIPS.}
+  \includegraphics[width=0.8\textwidth]{figures/qualitative.pdf}
+  \caption{\textbf{Examples} from the test set (temporal network, seed 1, chosen by hand).
+  Row 1: Australia 1868/73$^\dagger$, whose least cloudy input is 40 days from the target.
+  Row 2: Europe 2017/63, which no input observes, with a June target.
+  Row 3: a failure in Africa 2017/32$^\dagger$ ($^\dagger$ as in \cref{tab:roi}).
+  The rows lie at the 84th, 93rd and 14th percentiles of our per-patch gain over UnCRtainTS.
+  RGB: B4, B3, B2 with a 1--99\% stretch. SAR: VV, mean, VH.
+  Labels give cloud cover (inputs) and PSNR / LPIPS (outputs).}
   \label{fig:qual}
 \end{figure*}
 
@@ -36,36 +35,38 @@
 \label{sec:results}
 
 \subsection{Main comparison}
-\Cref{tab:main} gives the main results.
-The trivial baselines trail every network in PSNR; the composite $x_1$ scores only 13.1\dB on never-observed pixels, which keep a cloudy mean.
+\Cref{tab:main} compares all methods, and \cref{tab:diffs} gives the paired differences between the temporal network and UnCRtainTS.
+All learned models outperform the three trivial baselines on average.
+The composite $x_1$ is worst on never-observed pixels, which keep the cloudy mean.
+Selecting each pixel's date by proximity instead of cloud cover does not help on observed pixels.
 
 \paragraph{Temporal fusion.}
-Giving the network the individual dates raises PSNR from 27.20 to 28.96\dB, a paired difference of $+1.76$\dB \ci{+1.22}{+2.29}; it is ahead on all 13 ROIs ($p=0.0002$) and on 78\% of patches, and improves SSIM, SAM and LPIPS on at least 12 of 13 ROIs.
-The temporal network also receives the cloud mask (no effect alone) and the target date; the comparison matched in information is the ablation, where attention beats stacking the same dates by $+1.10$\dB (\cref{sec:ablation}).
-The gain is similar on observed ($+1.58$\dB) and never-observed pixels ($+1.42$\dB), for near ($+1.91$\dB) and far targets ($+1.47$\dB), and without the snow patches of \cref{sec:protocol} ($+1.75$\dB, 12 of 12 ROIs).
-It is $+1.86$\dB for seed 42 and $+1.66$\dB for seed 1, and $+1.04$\dB \ci{+0.65}{+1.46} if both seeds use their best-validation checkpoints.
+Giving the network the individual dates raises PSNR by 1.76\dB\ci{1.22}{2.29} ($p{<}0.001$).
+The gain appears on all 13 ROIs and 78\% of patches, in every subset of \cref{tab:diffs} and for each seed, and SSIM, SAM and LPIPS improve on at least 12 ROIs.
+With best-validation checkpoints it shrinks to 1.04\dB.
+\Cref{sec:ablation} compares the two networks with matched inputs.
 
 \paragraph{Comparison with released models.}
-Against UnCRtainTS, PSNR is a tie: $+0.53$\dB \ci{-1.29}{+2.40}, ahead on 6 of 13 ROIs ($p=0.61$).
-One ROI, Europe 1970/20, carries most of the mean (\cref{sec:when}); leaving out one ROI at a time moves the difference between $-0.15$ and $+0.93$\dB.
-SAM favours our model ($-1.9^\circ$, 9 of 13 ROIs, $p=0.24$); the SSIM mean ($+0.013$) rests on Europe 1970/20, and our SSIM is higher on only 4 of 13 ROIs.
-On never-observed pixels our model is ahead by $+1.28$\dB \ci{+0.02}{+2.52} (8 of 12 ROIs, $p=0.11$); on observed pixels the two are level ($+0.13$\dB).
-LPIPS is lower, \lpFull{} against \lpUnc{} (\lpDiffUnc), on \lpWinUnc{} of patches and \lpRoisUnc{} of 13 ROIs; since our loss contains an LPIPS term and the baselines' does not, part of this gap is by construction.
-Against U-TAE our model is ahead by $+1.51$\dB \ci{+0.32}{+2.69} (9 of 13 ROIs, $p=0.04$), and in SSIM and LPIPS on all 13 ROIs.
-Under the UnCRtainTS protocol the difference is $-0.34$\dB \ci{-2.20}{+1.57}; where the target is an input, our model, never trained to copy, reaches 33.6\dB against 37.4\dB.
+In PSNR, the temporal network and UnCRtainTS do not differ significantly, overall or on either pixel set (\cref{tab:diffs}).
+The temporal network is ahead on only 6 of 13 ROIs, and most of the mean difference comes from Europe 1970/20 (\cref{sec:when}).
+Leaving out any one ROI keeps the difference between $-0.15$ and $+0.93$\dB.
+The spectral angle of the temporal network is lower on 9 ROIs and its SSIM higher on only 4, so its higher mean SSIM also comes from Europe 1970/20.
+Its LPIPS is lower on \lpRoisUnc{} ROIs, as expected from the LPIPS term in our loss.
+U-TAE trails the temporal network ($p{=}0.04$) and is worse in SSIM and LPIPS on all 13 ROIs.
+Under the original sampling, UnCRtainTS is ahead (last column of \cref{tab:main}).
+On patches whose target is an input, it reaches 37.4\dB, against 33.6\dB for the temporal network, which was never trained to copy.
 
 \paragraph{Examples.}
-In rows 1--2 of \cref{fig:qual} our model produces field boundaries and terrain where UnCRtainTS is smooth or tinted; no optical input shows this structure, and a sharp but wrong pattern can mislead more than a blurry one.
-In row 3 a clear input taken 35 days after the target resembles it; UnCRtainTS stays closer to it, while our output shifts in colour and loses 4.3\dB.
+In rows 1 and 2 of \cref{fig:qual}, the temporal network reconstructs field boundaries and terrain that the inputs show only partly or not at all, whereas UnCRtainTS is smooth or colour-shifted.
+Sharper is not necessarily better, since a sharp but wrong pattern can mislead more than a blurred one.
+In the failure case (row 3), UnCRtainTS stays closer to a clear input taken 35 days after the target, while the temporal network shifts the colours.
 
-\begin{figure*}[t]
+\begin{figure}[t]
   \centering
-  \includegraphics[width=\textwidth]{figures/stratified.pdf}
-  \caption{\textbf{Where our model wins or loses} (our protocol, two-seed means).
-  (a) PSNR by the gap between the target and the nearest input date.
-  (b) PSNR difference to UnCRtainTS by the share of the patch that no input sees clear, with 95\% ROI-bootstrap intervals and the number of patches and ROIs per bin.}
+  \includegraphics[width=\linewidth]{figures/stratified.pdf}
+  \caption{\textbf{PSNR by temporal gap} (two-seed means) from the target to the nearest input, with the number of patches per bin.}
   \label{fig:strat}
-\end{figure*}
+\end{figure}
 
 \begin{table}[t]
   \centering
@@ -73,69 +74,94 @@ In row 3 a clear input taken 35 days after the target resembles it; UnCRtainTS s
   \setlength{\tabcolsep}{3pt}
   \begin{tabular}{@{}lrrrrccr@{}}
     \toprule
-    ROI & lat. & far & never & snow & UnCRt. & ours & $\Delta$ \\
+    ROI & lat. & far & never & snow & UnCRt. & temp. & $\Delta$ \\
     \midrule
     \tableinput{tables/roi.tex}
     \bottomrule
   \end{tabular}
-  \caption{\textbf{Per-ROI PSNR} (dB, our protocol). \emph{far}: \% of patches whose target is more than 60 days from every input; \emph{never}: mean \% of the patch cloudy in all inputs; \emph{snow}: \% of patches with snow on clear input pixels (finding v); $\Delta$: ours $-$ UnCRtainTS. $^\dagger$\,Duplicated in the released training archive (not used by any model).}
+  \caption{\textbf{Per-ROI PSNR} (dB, our protocol).
+  \emph{Lat.}: latitude. \emph{Far}: \% of patches with the target over 60 days from every input.
+  \emph{Never}: mean \% of the patch cloudy in all inputs.
+  \emph{Snow}: \% of patches where an input shows snow that the mask calls clear on at least 5\% of the patch.
+  $\Delta$: temporal network (\emph{temp.}) $-$ UnCRtainTS (\emph{UnCRt.}), computed before rounding.
+  $^\dagger$\,Copied into the training archive.}
   \label{tab:roi}
 \end{table}
 
-\begin{table*}[t]
+\begin{table}[t]
   \centering
-  \small
-  \setlength{\tabcolsep}{5pt}
-  \begin{tabular}{@{}lccccccc@{}}
+  \footnotesize
+  \setlength{\tabcolsep}{1.2pt}
+  \begin{tabular}{@{}lccccc@{}}
     \toprule
-    & & & & & \multicolumn{2}{c}{PSNR by target gap} & \\
-    \cmidrule(lr){6-7}
-    Variant (seed 42) & PSNR$\uparrow$ & SSIM$\uparrow$ & SAM$\downarrow$ & LPIPS$\downarrow$ & $\le$60\,d & $>$60\,d & $\Delta$PSNR {\scriptsize[95\% CI]} \\
+    & & & \multicolumn{2}{c}{PSNR by gap} & \\
+    \cmidrule(lr){4-5}
+    Variant & PSNR$\uparrow$ & SSIM$\uparrow$ & $\le$60\,d & $>$60\,d & $\Delta$ [95\% int.] \\
     \midrule
     \tableinput{tables/ablation.tex}
     \bottomrule
   \end{tabular}
-  \caption{\textbf{Ablation} (our protocol, 3 steps, seed 42).
-  $\Delta$: relative to the row above; for the last row, which removes the target day of year from $e$, relative to the full model.
-  \emph{Stacked as channels} appends all dates, masks, offsets and the target day of year to the network input (and the day of year to $e$); \emph{per-pixel attention} replaces stacking with the fusion of \cref{sec:temporal}.
-  Single-composite and full models: best-validation checkpoints (epochs 94, 60); others: epoch 100.
-  \TODO{LPIPS of the mask, stacked and no-DOY rows is still in BGR order; their re-score is queued.}}
+  \caption{\textbf{Ablation} (seed 42, 3 steps).
+  Rows 3 and 4 give row 2 all dates, masks, offsets and the target day of year, as input channels or by attention. Row 4 is the temporal network, and row 5 removes the target day of year from $e$.
+  $\Delta$: PSNR change from the row above (last row: from row 4).
+  Rows 1 and 4: best-validation checkpoints (epochs 94, 60).}
   \label{tab:ablation}
-\end{table*}
+\end{table}
 
-\subsection{Where does our model win or lose?}
+\subsection{Stratified analysis}
 \label{sec:when}
 \paragraph{Snow.}
-All released models collapse on Europe 1970/20 (UnCRtainTS 18.3\dB, U-TAE 21.1\dB), the snowy ROI of finding (v).
-Its January--February inputs show snow on fields and hillsides, while 313 of its 315 targets, taken mostly in April--May after the melt (255) or on 7 January (53), are snow-free.
-On its snow patches UnCRtainTS keeps much of the snow and scores 18.1\dB, near copying the least cloudy input (16.8\dB), whereas our network outputs a snow-free surface (26.1\dB), as does the single-composite network, which is told no date (23.9\dB).
-Snowy targets are rare, so this is plausibly learned from the benchmark's choice of clearest dates as targets.
-On the 46 targets that do show snow, copying the least cloudy input (24.1\dB) beats our model (22.8\dB) and UnCRtainTS (23.0\dB), though 32 of them come from one ROI.
-Without the 448 snow patches, our model and UnCRtainTS differ by $-0.10$\dB \ci{-1.70}{+1.36} (6 of 12 ROIs, $p=0.91$).
+Both released models perform poorly on Europe 1970/20 (\cref{tab:roi}), the snowy ROI of property (iii).
+Its inputs show snow on fields and hillsides, while 313 of its 315 targets, mostly from April and May, are snow-free.
+On its snow patches, UnCRtainTS keeps much of the snow and scores 18.1\dB, close to copying the least cloudy input (16.8\dB).
+The temporal network outputs a snow-free surface (26.1\dB), and so does the composite network, which is given no date (23.9\dB).
+Snowy targets are rare, so the networks probably learned this from the benchmark's choice of targets.
+On the 46 targets that do show snow, copying the least cloudy input beats both models by more than 1\dB, although 32 of these targets come from one ROI.
+Without the 448 snow patches, the two models are nearly level (\cref{tab:diffs}).
 
-\paragraph{Temporal gap and observed pixels.}
-\Cref{fig:strat}a splits the test set by the gap between the target and the nearest input.
-For the 34\% of patches whose target is more than 60 days from every input, our model leads by $+3.19$\dB \ci{+1.31}{+4.87} (6 of 8 ROIs, $p=0.02$; $+2.28$ to $+3.57$\dB when leaving out one ROI; $p=0.03$ with the two Marmara ROIs, 90\,km apart, as one cluster), and by $+2.41$\dB without snow patches; within 60 days the difference is $-0.85$\dB \ci{-2.37}{+0.95} ($p=0.37$).
-Half of this lead needs no dates: the single-composite network, which sees none, already leads UnCRtainTS there by $+1.72$\dB \ci{+0.51}{+3.24} (8 of 8 ROIs, $p=0.006$); giving it the dates adds $+1.47$\dB, and stacking them does better than attention on far targets (\cref{tab:ablation}).
-Capacity, training pairs drawn at any gap, and the loss remain candidate causes that only a retrained UnCRtainTS could separate.
-The split is also one of climate: our model leads on the three ROIs where most targets are far, all European (by 2.6 to 7.9\dB), and trails on the four where almost none are, the two ROIs at 34$^\circ$S, the Mojave Desert and Queensland, where January--February has clear dates (by 0.8 to 5.0\dB).
-
+\paragraph{Temporal gap.}
+\Cref{fig:strat} and \cref{tab:diffs} split the test set by the gap between the target and the nearest input.
+Within 60 days, the two models do not differ significantly.
+On the 34\% of patches whose target lies more than 60 days from every input, the temporal network leads by about 3\dB, and the lead remains when any single ROI or all snow patches are left out.
+About half of it does not depend on the dates: the composite network, which sees none, already leads UnCRtainTS there, on all 8 ROIs with enough far targets.
+Model capacity, training pairs drawn at any gap and the loss are all possible causes, and only a retrained UnCRtainTS could separate them.
+The gap is also confounded with geography.
+The temporal network leads on the three ROIs where most targets are far, all in Europe, and trails on the four where almost none are: two at 34$^\circ$S, one in the Mojave Desert and one in Queensland (\cref{tab:roi}).
 
 \paragraph{Observed pixels.}
-Crossing gap and pixel set, far targets favour our model on never-observed pixels ($+2.64$\dB \ci{+1.41}{+3.63}, 8 of 8 ROIs, $p=0.002$) and on observed ones ($+3.19$\dB, 5 of 7, $p=0.02$); near targets favour UnCRtainTS on observed pixels ($-1.70$\dB \ci{-3.03}{-0.03}, 2 of 12, $p=0.09$) and neither model on never-observed ones ($+0.27$\dB, $p=0.74$).
-On the 898 fully observed patches UnCRtainTS leads by 2.88\dB (\cref{fig:strat}b).
-Three choices of ours plausibly contribute: training inputs have at least 10\% cloud whenever three such dates exist, so nearly clear inputs are rare; the loss weights observed pixels at $1-\alpha=0.2$; and the network re-predicts every pixel instead of passing visible ones through.
-Pasting back every clear composite pixel from a date within 30 days of the target (30 chosen on validation) raises our PSNR on the fully observed patches from 30.60 to 32.13\dB, but on the whole test set by only $+0.19$\dB \ci{-0.41}{+0.95}.
-When more than 90\% of the patch is never observed, our model leads by 2.62\dB \ci{+0.68}{+5.48} (3 of 4 ROIs, $p=0.13$).
-
+Crossing the gap with the pixel set (\cref{tab:diffs}) shows that far targets favour the temporal network on both pixel sets.
+For near targets, UnCRtainTS tends to be better on observed pixels (ahead on 10 of 12 ROIs, $p{=}0.09$).
+On the 898 fully observed patches, UnCRtainTS and the nearest-clear-pixel baseline both beat the temporal network, the baseline by 1.7\dB.
+Over all patches, the baseline is still ahead on 4 of 13 ROIs.
+Three of our design choices probably contribute.
+Nearly clear inputs are rare in training (\cref{sec:setup}), the loss of \cref{eq:loss} weights observed pixels by only $1-\beta=0.2$, and the network re-predicts every pixel instead of passing visible ones through.
+Pasting back the clear composite pixels from dates within 30 days of the target raises PSNR on fully observed patches to 32.13\dB, close to the baseline, and leaves the overall PSNR almost unchanged ($+0.19$\dB, not significant).
+Where more than 90\% of the patch is never observed, the temporal network leads instead, though not significantly.
 
 \subsection{Ablation}
 \label{sec:ablation}
-\Cref{tab:ablation} builds the model up from the single-composite network.
-Giving it the composite's cloud mask changes nothing ($-0.08$\dB).
-Stacking all dates as extra input channels changes PSNR by $+0.84$\dB \ci{-0.63}{+2.18}, which is not significant, and lowers SSIM and raises LPIPS (\lpAblMask{} to \lpAblConcat).
-Replacing stacking by per-pixel attention gains a further $+1.10$\dB \ci{+0.20}{+2.27} ($p=0.04$, 8 of 13 ROIs) and restores SSIM and LPIPS.
-The gap columns show where: relative to stacking, attention gains $+2.19$\dB \ci{+0.98}{+3.63} for near targets, where it can pick the clear observation of each pixel, and $-0.98$\dB \ci{-1.75}{-0.13} for far ones, where the stacked model, which receives the target day of year as two input channels, predicts the other season slightly better.
-Removing the target day of year from the conditioning embedding $e$ changes PSNR by $-0.29$\dB \ci{-0.84}{+0.19}, which is not significant; the date encoder still receives it through $\phi$, so this row does not test the value of the target date.
+\Cref{tab:ablation} builds the temporal network up from the composite network.
+Adding the composite's cloud mask as an input has no measurable effect.
+Stacking all dates as extra input channels raises PSNR, though not significantly, and lowers SSIM.
+Replacing stacking by per-pixel attention raises PSNR significantly ($p{=}0.04$, 8 of 13 ROIs) and restores SSIM.
+Relative to stacking, attention is better on near targets and worse on far ones ($p{=}0.08$ for far targets).
+There the stacked model, which receives the target day of year as input channels, predicts the other season better.
+Because the seed-42 temporal network was selected on validation data, which favour near targets (\cref{sec:setup}), we repeated this comparison with two attention models taken at epoch 100: the last row of \cref{tab:ablation} and the seed-1 temporal network.
+The near-target gain persists in both ($p{=}0.008$ and $0.03$), and neither far-target difference is significant.
+Removing the target day of year from $e$ has no significant effect.
+This row does not test the value of the date, because the date encoder still receives it through $\phi$.
+
+\paragraph{Probes.}
+Probes alter the trained seed-42 temporal network at test time.
+We compare each probe with the unaltered network run in the same CPU setting, which scores 29.13\dB instead of 29.10\dB on GPU.
+Replacing each SAR channel by its patch mean lowers PSNR by 0.79\dB ($p{=}0.009$, 10 of 13 ROIs).
+The drop comes from never-observed pixels, and fully observed patches are unaffected.
+Removing the clear-fraction bias of \cref{eq:attn} lowers PSNR to 18.2\dB.
+Removing the null token lowers it to 22.1\dB, with a drop of 12.8\dB on never-observed pixels and none on fully observed patches.
+Replacing the learned date weights by weights proportional to each date's clear fraction, with the null weight kept, changes PSNR by PROBEC\dB.
+
+At the finest scale, pixels that no input observes put on average 95\% of their attention on the null token, against 7\% for other pixels.
+Where two or more dates are clear, the nearest and the least cloudy date receive 43\% and 44\% of the date weight, close to the 43\% that equal weights would give.
+The attention therefore spreads its weight over the clear dates rather than selecting one.
 
 \TODO{Train the same network with $t\equiv1$ (direct regression) and report it as a row of \cref{tab:ablation}.}

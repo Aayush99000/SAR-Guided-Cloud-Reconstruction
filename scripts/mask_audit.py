@@ -18,10 +18,10 @@ the grid, in grid order) and grid.png.
 from __future__ import annotations
 
 import argparse
+import csv
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import torch
 from torch.utils.data import DataLoader, Subset
 
@@ -29,6 +29,13 @@ from data import build_dataset
 from scripts.attention_stats import load_cfg
 
 STRETCH = 0.3   # RGB reflectance mapped to white; brighter values saturate
+
+
+def write_csv(path: Path, rows: list) -> None:
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
 
 
 def main() -> None:
@@ -55,15 +62,16 @@ def main() -> None:
                          "rgb_median": float(stack[k, :3].mean(0).median())})
         if (i + 1) % 250 == 0:
             print(f"{i + 1} patches", flush=True)
-    d = pd.DataFrame(rows)
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    d.to_csv(args.out_dir / "dates.csv", index=False)
+    write_csv(args.out_dir / "dates.csv", rows)
 
-    full = d[d.cover >= 1.0]
-    pick = full.sample(n=min(args.n_show, len(full)), random_state=0).reset_index(drop=True)
-    pick.to_csv(args.out_dir / "sample.csv", index_label="cell")
-    print(f"{len(d)} input dates, {len(full)} fully masked ({len(full) / len(d):.1%}); "
-          f"B2 median of fully masked dates: quartiles {full.b2_median.quantile([.25, .5, .75]).round(3).tolist()}")
+    full = [r for r in rows if r["cover"] >= 1.0]
+    rng = np.random.default_rng(0)
+    pick = [full[j] for j in rng.choice(len(full), size=min(args.n_show, len(full)), replace=False)]
+    write_csv(args.out_dir / "sample.csv", [{"cell": c, **r} for c, r in enumerate(pick)])
+    b2 = np.array([r["b2_median"] for r in full])
+    print(f"{len(rows)} input dates, {len(full)} fully masked ({len(full) / len(rows):.1%}); "
+          f"B2 median of fully masked dates: quartiles {np.round(np.quantile(b2, [.25, .5, .75]), 3).tolist()}")
 
     import matplotlib
     matplotlib.use("Agg")
@@ -73,11 +81,11 @@ def main() -> None:
     fig, axes = plt.subplots(rows_n, cols, figsize=(cols * 1.6, rows_n * 1.75))
     for ax in np.atleast_1d(axes).ravel():
         ax.axis("off")
-    for c, r in pick.iterrows():
-        rgb = ds[int(r["index"])]["cloudy_stack"][int(r.k), [2, 1, 0]].permute(1, 2, 0).numpy()
+    for c, r in enumerate(pick):
+        rgb = ds[int(r["index"])]["cloudy_stack"][int(r["k"]), [2, 1, 0]].permute(1, 2, 0).numpy()
         ax = np.atleast_1d(axes).ravel()[c]
         ax.imshow(np.clip(rgb / STRETCH, 0, 1))
-        ax.set_title(f"{c}  B2 {r.b2_median:.2f}", fontsize=7)
+        ax.set_title(f"{c}  B2 {r['b2_median']:.2f}", fontsize=7)
     fig.suptitle(f"Fully masked input dates (random, seed 0); RGB stretched 0-{STRETCH}", fontsize=9)
     fig.tight_layout()
     fig.savefig(args.out_dir / "grid.png", dpi=110)

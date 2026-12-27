@@ -1,24 +1,24 @@
 \section{Discussion and limitations}
 \label{sec:limits}
 
-\paragraph{Implications for use.}
-For pixels that a nearly simultaneous input shows clear, our network is worse than UnCRtainTS (10 of 12 ROIs) and than pasting the clear input back (\cref{sec:when}); operational compositing should keep such pixels.
-Under persistent cloud it commits to a plausible surface without any measure of confidence, which UnCRtainTS provides, and it removes snow whether or not the target date was snowy, which rules it out for snow monitoring as trained.
-Its cost is also far higher: 224 times the parameters of UnCRtainTS.
+In operational use, pixels that a nearly simultaneous input shows clear should be passed through rather than re-predicted, because there the temporal network is worse than UnCRtainTS and the nearest-clear-pixel baseline (\cref{sec:when}).
+The network also gives no confidence measure, unlike UnCRtainTS, and removes snow whether or not the target date was snowy, which rules it out for snow monitoring.
 
 \paragraph{Limitations.}
-Our models read four bands while the baselines read thirteen, and we do not reconstruct the 20\,m and 60\,m bands; without SWIR, our network cannot tell snow from cloud spectrally and relies on masks computed from all bands, which themselves confuse snow and cloud.
-The day-of-year conditioning carries no latitude; targets are not guaranteed cloud- or shadow-free; and on top-of-atmosphere reflectance, part of predicting another season is a change of illumination rather than of surface.
-The comparison with UnCRtainTS is not controlled (\cref{sec:setup}); a baseline retrained under our sampler with the same information is needed to separate architecture from information.
-We have not shown what SAR contributes, and our training loss contains LPIPS, which flatters our LPIPS scores.
-The bridge reduces to one regression step (\cref{sec:bridge}), and we have not compared it with a network trained only for that step.
-We trained only two seeds, evaluated under mixed checkpoint rules (\cref{sec:setup}).
-All results are on one benchmark with three input dates, and we have not measured inference time.
-\TODO{Run the test-time SAR probe (zero or shuffle the SAR channels) and retrain UnCRtainTS on 4 bands under our protocol, with and without the target date.}
+Our networks read four bands while the baselines read thirteen, and we do not reconstruct the 20\,m and 60\,m bands.
+Without short-wave infrared bands, our networks cannot tell snow from cloud spectrally and rely on masks computed from all 13 bands, which themselves confuse snow and cloud.
+The never-observed set depends on these masks too: half of all test input dates are masked completely, and of 64 sampled at random, 59 show cloud or haze that hides the ground and five show the surface through haze.
+The day-of-year conditioning ignores latitude, so the same date can mean different seasons, and targets are not guaranteed to be free of cloud or shadow.
+On top-of-atmosphere reflectance, predicting another season also means predicting its illumination.
+The comparison with UnCRtainTS is not controlled (\cref{sec:setup}), and a baseline retrained under our sampler with the same inputs is needed to separate architecture from information.
+Our probes show that the network relies on SAR, not that SAR is needed, since we did not train without it.
+We have not compared the bridge of \cref{eq:bridge} with a network trained only for its single step, trained more than two seeds, applied one checkpoint rule to all models, measured inference time, or tested other benchmarks and sequence lengths.
+\TODO{Retrain UnCRtainTS on 4 bands under our protocol, with and without the target date.}
 
 \section{Conclusion}
 \label{sec:conclusion}
-Giving a SAR--optical network the individual cloudy dates, fused by per-pixel attention, adds 1.8\dB PSNR on average and is ahead on every test ROI of SEN12MS-CR-TS, and attention beats stacking the dates when an input lies near the target.
-The benchmark's standard sampling hands models their target, depends on the CPU, and mixes cloud filling with prediction months ahead and with snow removal, and its overall mean hides these regimes: under a protocol that removes the target from the inputs and freezes the test dates, our model ties UnCRtainTS overall, one snowy ROI decides that mean, and our model leads on distant targets, a lead half shared by a network that sees no dates.
-We recommend that results on this benchmark exclude the target from the inputs, share the exact test dates, state the bands used, report results by temporal gap and snow, and resample ROIs rather than patches.
-We release the frozen test dates, the per-patch scores of every model and the scripts behind every number in this paper.
+The standard sampling of SEN12MS-CR-TS can give a model its own target as input, depends on the processor, and averages short-range gap filling, seasonal prediction and snow removal into a single score.
+Separating these regimes changes what a comparison shows.
+Giving a SAR--optical network the individual dates helps on every test ROI.
+Against UnCRtainTS, however, the overall difference is not significant and hides a lead on distant targets and on one snowy ROI, and weaker results where a clear input is close in time.
+We recommend that evaluations on this benchmark exclude the target from the inputs, report results by temporal gap and snow, and resample ROIs rather than patches, and that papers share their exact test dates and state the bands used.

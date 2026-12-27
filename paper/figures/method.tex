@@ -1,38 +1,40 @@
 % Method overview (TikZ).  Needs tikz with positioning, arrows.meta, calc.
-% Natural width is about \textwidth, so it is not rescaled.
+% Drawn at its natural width (below \textwidth); include it without rescaling.
 \begin{tikzpicture}[
   font=\scriptsize, >={Stealth[length=3.4pt]},
   tile/.style={inner sep=0pt, draw=black!60, line width=0.3pt},
   blk/.style={draw=#1!70!black, fill=#1!10, rounded corners=1.5pt, line width=0.5pt, align=center, inner sep=2.5pt},
   blk/.default=gray,
-  sq/.style={draw=#1!70!black, fill=#1!30, line width=0.4pt, minimum width=0.34cm, inner sep=0pt, font=\tiny},
+  sq/.style={draw=#1!70!black, fill=#1!30, line width=0.4pt, minimum width=0.36cm, inner sep=0pt, font=\scriptsize},
   arr/.style={->, line width=0.5pt, draw=black!70},
   sarr/.style={->, line width=0.5pt, draw=orange!85!black},
   tarr/.style={->, line width=0.5pt, draw=teal!80!black},
-  lab/.style={font=\tiny, text=black!75, align=center},
-  ttl/.style={font=\scriptsize},
+  lab/.style={font=\scriptsize, text=black!75, align=center},
+  ttl/.style={font=\footnotesize},
 ]
 \def\T{0.95cm}
 % ------------------------------------------------------------------ inputs
 \node[tile] (in0) at (0,3.3) {\includegraphics[width=\T]{figures/method/input0.jpg}};
 \node[tile] (in1) at (0,2.25) {\includegraphics[width=\T]{figures/method/input1.jpg}};
 \node[tile] (in2) at (0,1.2) {\includegraphics[width=\T]{figures/method/input2.jpg}};
-\foreach \n/\t/\c in {in0/1/22,in1/2/99,in2/3/100}{\node[lab, left=0pt of \n] {$t_\t$\\\c\%};}
-\node[ttl, above=0pt of in0] {cloudy dates};
+\foreach \n/\t/\c in {in0/1/22,in1/2/99,in2/3/100}{\node[lab, left=1pt of \n] {date \t\\\c\%};}
+\node[ttl, above=0pt of in0] {cloudy inputs};
 \node[tile] (sar) at (0,-1.0) {\includegraphics[width=\T]{figures/method/sar.jpg}};
 \node[ttl, above=0pt of sar] {SAR};
-\node[lab, below=0pt of sar] {VV, VH of\\the 3 dates};
+\node[lab, below=0pt of sar] {VV, VH of\\each date};
 
 % ------------------------------------------------------------------ date encoder
-\node[blk=teal, text width=2.75cm] (denc) at (2.5,2.25)
-  {shared \textbf{date encoder}\\{\tiny per date: image, cloud mask, SAR, offset to target date}};
+\node[blk=teal, text width=2.85cm] (denc) at (2.55,2.25)
+  {shared \textbf{date encoder}\\image, mask, SAR and\\offset of each date};
 \foreach \n in {in0,in1,in2}{\draw[tarr] (\n.east) -- (denc.west);}
 
 % ------------------------------------------------------------------ composite + bridge state
-\node[blk, text width=2.75cm] (comp) at (2.5,0.75)
-  {\textbf{composite} $x_1$\\{\tiny each pixel from the least-cloudy date where it is clear}};
-\draw[arr] (in2.south east) -- (comp.north west);
-\node[blk=blue, text width=2.75cm] (xt) at (2.5,-0.35) {bridge state\\\mbox{$x_t=(1{-}\alpha_t)\,x_0+\alpha_t\,x_1$}};
+\node[blk, text width=2.85cm] (comp) at (2.55,0.7)
+  {\textbf{composite} $x_1$ of\\all dates, mask $M$};
+% the composite is built from all three dates: a bracket over the inputs feeds it
+\draw[line width=0.5pt, draw=black!70] ([xshift=4pt]in0.north east) -- ([xshift=4pt]in2.south east) coordinate (brk);
+\draw[arr] (brk) |- (comp.west);
+\node[blk=blue, text width=2.85cm] (xt) at (2.55,-0.4) {bridge state\\$x_t=(1{-}\alpha_t)\,x_0+\alpha_t\,x_1$};
 \draw[arr] (comp.south) -- (xt.north);
 
 % ------------------------------------------------------------------ U-Net encoder: [N | S | T] per level
@@ -46,9 +48,9 @@
   \fi
 }
 \node[lab, below=0pt of N3] {$\times$28};
-\draw[arr] (xt.east) -- (4.05,-0.35) |- (N0.west);
+\draw[arr] (xt.east) -- (4.17,-0.4) |- (N0.west);
 \foreach \i/\j in {0/1,1/2,2/3}{\draw[arr] (T\i.south) |- (N\j.west);}
-\node[sq=violet, minimum width=0.95cm, minimum height=0.4cm] (B) at (9.0,-1.25) {2$\times$Vim\,+\,N};
+\node[sq=violet, minimum width=1.3cm, minimum height=0.4cm] (B) at (9.2,-1.25) {2$\times$Vim\,+\,N};
 \draw[arr] (S3.east) -- ++(0.14,0) |- (B.west);
 \foreach \i/\h in {3/0.42,2/0.50,1/0.58,0/0.66}{
   \pgfmathsetmacro{\x}{9.95+0.55*(3-\i)}
@@ -67,7 +69,7 @@
 }
 \draw[tarr] (denc.east) -- (F0.west);
 \draw[teal!70!black, line width=0.4pt, densely dotted] (F0.east) -- (F1.west) (F1.east) -- (F2.west);
-\node[lab, above=1pt of F1] {date features, 3 scales (computed once)};
+\node[lab, above=1pt of F1] {date features at 3 scales};
 
 % ------------------------------------------------------------------ SAR encoder into S
 \node[blk=orange, minimum width=4.3cm] (senc) at (6.4,-2.2) {\textbf{SAR encoder} (4 scales)};
@@ -75,19 +77,12 @@
 \foreach \i in {0,1,2,3}{\draw[sarr] (S\i.south |- senc.north) -- (S\i.south);}
 
 % ------------------------------------------------------------------ conditioning
-\node[blk, minimum width=2.1cm] (temb) at (10.2,-2.2) {$t$ + target day of year\\[-1pt]{\tiny added to every N block}};
+\node[blk, minimum width=2.1cm] (temb) at (10.25,-2.2) {$t$ + target day of year\\[-1pt]added to every N block};
 
 % ------------------------------------------------------------------ output
 \node[tile] (pred) at (12.35,1.0) {\includegraphics[width=\T]{figures/method/pred.jpg}};
 \node[ttl, above=0pt of pred] {$\hat x_0$};
 \draw[arr] (D0.east) -- (pred.west);
-\node[lab, below=1pt of pred, text width=1.6cm] {1 or 3 steps\\(same accuracy)};
 \node[lab, anchor=north west] at (8.3,2.0) {network $f_\theta(x_t,t,c)\to\hat x_0$\\4 bands, 129\,M parameters};
 
-% ------------------------------------------------------------------ legend
-\node[blk, align=left, text width=3.5cm, anchor=north west] (leg) at (13.2,3.55)
-  {\tikz\node[sq=blue,minimum height=0.2cm,minimum width=0.2cm]{};\ \textbf{N}: NAFBlocks\\[1pt]
-   \tikz\node[sq=orange,minimum height=0.2cm,minimum width=0.2cm]{};\ \textbf{S}: SAR fusion by channel cross-attention, every encoder level\\[1pt]
-   \tikz\node[sq=teal,minimum height=0.2cm,minimum width=0.2cm]{};\ \textbf{T}: temporal fusion. At every pixel, attend over the 3 dates and a learned null token; cloudy dates are down-weighted by the log of their clear fraction. Output projection starts at zero.\\[1pt]
-   \tikz\node[sq=violet,minimum height=0.2cm,minimum width=0.2cm]{};\ Vision Mamba bottleneck};
 \end{tikzpicture}

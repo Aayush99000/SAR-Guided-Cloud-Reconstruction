@@ -1,48 +1,76 @@
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{@{}l>{\raggedright}p{2.45cm}>{\raggedright}p{3.05cm}>{\raggedright\arraybackslash}p{1.75cm}@{}}
+    \toprule
+    & Property & Extent on the test set & Our protocol \\
+    \midrule
+    \multicolumn{4}{@{}l}{\emph{Changes what is measured}} \\
+    (i) & Target can be an input & 32\% of patches (1{,}196) & target excluded \\
+    (ii) & Inputs only from January--February & 34\% of targets $>$60\,d, 16\% $>$120\,d from every input & results by gap \\
+    (iii) & Snow in inputs, rarely in targets & 448 patches (12\%) against 46 snowy targets & results without snow \\
+    \midrule
+    \multicolumn{4}{@{}l}{\emph{Hinders reproduction}} \\
+    (iv) & Processor-dependent tie-break & target differs on 60\% between two CPU types & frozen dates \\
+    (v) & Test ROIs copied into training archive & 3 ROIs (716 patches) & not used in training \\
+    (vi) & Published scores not reproduced & UnCRtainTS 28.98 vs.\ 27.84\dB (13 bands) & all baselines re-run \\
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Properties of the standard test sampling} of SEN12MS-CR-TS ($T{=}3$, 3{,}716 test patches) and how our protocol handles them.}
+  \label{tab:audit}
+\end{table}
+
 \section{SEN12MS-CR-TS and its test protocol}
 \label{sec:protocol}
 
 \paragraph{Data.}
-SEN12MS-CR-TS~\cite{ebel2022sen12mscrts} contains 53 regions of interest (ROIs), filed under Africa, America, East Asia, West Asia and Europe; the 13 test ROIs lie between 34$^\circ$S and 49$^\circ$N, three in the southern hemisphere, and one filed under East Asia lies in northern Queensland, Australia.
-Each ROI has 30 co-registered Sentinel-1 GRD and Sentinel-2 Level-1C (top-of-atmosphere) acquisitions from 2018, cut into $256\times256$ patches at 10\,m resolution.
-We use the official split of 35 training, 5 validation and 13 test ROIs.
-Optical reflectances are clipped to $[0,10^4]$ and divided by $10^4$; SAR backscatter is clipped to $[-25,0]$\,dB and mapped to $[0,1]$, as in UnCRtainTS.
+SEN12MS-CR-TS~\cite{ebel2022sen12mscrts} contains 53 ROIs, officially split into 35 for training, 5 for validation and 13 for testing. The test ROIs span 34$^\circ$S to 49$^\circ$N, and one of them, stored in the East Asia folder, lies in northern Queensland, Australia.
+Each ROI has 30 co-registered Sentinel-1 Ground Range Detected (GRD) and Sentinel-2 Level-1C (top-of-atmosphere) acquisitions from 2018, cut into $256{\times}256$ patches at 10\,m resolution.
+Optical reflectances are clipped to $[0,10^4]$ and divided by $10^4$, and SAR backscatter is clipped to $[-25,0]$\,dB and mapped to $[0,1]$, as in UnCRtainTS.
 Cloud masks come from s2cloudless~\cite{zupanc2017s2cloudless} with the settings of UnCRtainTS (threshold 0.4, averaging window 4, dilation 2), and a date's cloud cover is the mean of its mask.
-At 10\,m the 2-pixel dilation leaves thin cloud edges unmasked, and shadows are not masked; 10\% of test targets contain some masked cloud and 2\% more than 1\% (excluding these changes our headline differences by at most 0.03\dB).
+At 10\,m, the 2-pixel dilation leaves thin cloud edges unmasked, and cloud shadows are not masked at all.
+Some masked cloud remains in 10\% of the test targets, and in 76 targets (2\%) it covers more than 1\% of the patch.
+Excluding these 76 changes our main paired differences by at most 0.03\dB.
 
 \paragraph{The standard test sampling.}
 For evaluation, the sampler of UnCRtainTS~\cite{ebel2023uncrtaints} takes the least cloudy acquisition of the year as the target and the first $T$ acquisitions of the year as the inputs.
-Re-implementing it, we found six properties that change what the benchmark measures.
+Re-implementing it, we found six properties, listed in \cref{tab:audit}.
+The first three change what the benchmark measures, and the last three hinder reproducing results.
 
-\emph{(i) The target can be an input.}
-Nothing excludes the target from the input pool.
-With $T{=}3$ it is one of the inputs on 32\% of test patches (1{,}196 of 3{,}716), and there it is always the least cloudy input, so copying that input reproduces the target exactly (\cref{tab:main}).
+\emph{(i) Target as input.}
+Where the target is among the inputs, it is always the least cloudy one, so copying that input reproduces the target exactly (\cref{tab:main}).
 UnCRtainTS scores 37.4\dB on these patches and 26.2\dB on the rest.
 
-\emph{(ii) The target is ambiguous, and the tie is broken by the CPU.}
-On 85\% of test patches several dates have zero cloud cover (median: eight).
-The sampler takes \texttt{argsort(coverage)[0]}, commented as the earliest such date, but NumPy's default sort is not stable and its vectorised kernels differ between processors (\texttt{kind="stable"} would fix the rule; our frozen targets are the earliest tied date on 73\% of patches).
-On two node types of our cluster the same code picks a different target for 60\% of test patches, and the released UnCRtainTS-$L_2$ weights score 28.69\dB on our frozen targets and 28.16\dB on the other set (up to 4.1\dB apart on one ROI).
-Under our protocol, where a different target also changes the inputs, the released UnCRtainTS scores 28.42 and 27.89\dB on the same two sets (up to 4.9\dB apart on one ROI), as much as its overall difference from our model.
-We froze the selection under which all our evaluations ran and release it as a per-patch list of dates.
+\emph{(ii) Seasonal gap.}
+The first three acquisitions of every test patch fall in January or February, which is southern summer at 34$^\circ$S and the wet season in Queensland.
+The clearest date, however, can fall anywhere in 2018 (\cref{fig:teaser}).
+The median gap from the target to the nearest input is 15 days, but a third of the targets lie more than 60 days away.
+The benchmark therefore mixes two tasks: filling clouds from nearly simultaneous observations, and predicting the surface in another season.
 
-\emph{(iii) The inputs are always January--February dates; the targets are not.}
-For every test patch the first three acquisitions fall in January or February (southern summer at 34$^\circ$S, the wet season in Queensland), while the clearest date can fall anywhere in 2018.
-The median gap from the target to the nearest input is 15 days, but for 34\% of patches it exceeds 60 days and for 16\% it exceeds 120 days.
-The benchmark therefore mixes two tasks: filling clouds from nearly simultaneous observations, and predicting the surface in another season (\cref{sec:when}).
+\emph{(iii) Snow.}
+On 448 test patches, at least one input has snow that the cloud mask calls clear on at least 5\% of the patch (normalised difference snow index from B3 and B11 above 0.4, and B8 above 0.11).
+Only 46 targets have more than 5\% snow, 23 of them among the 448.
+Two thirds of the 448 come from a single Balkan ROI, Europe 1970/20, where 94\% of patches are affected.
+On these patches, a model that reproduces the snow in its inputs is penalised.
+Because s2cloudless also flags many snow pixels as cloud, the count rises to 1{,}389 patches if masked pixels are included.
 
-\emph{(iv) Three test ROIs are duplicated in the training archive.}
-The released \texttt{train} directory holds byte-identical copies of Africa 2017/32, America 1158/106 and Australia 1868/73 (716 test patches).
-The UnCRtainTS split lists exclude them, but a pipeline that reads every tile under \texttt{train} does not: our first runs did, and gained 1.0--1.9\dB on these ROIs over the official split against 0.4--0.7\dB elsewhere.
+\emph{(iv) Tie-break.}
+On 85\% of test patches, several dates (a median of eight) have zero cloud cover.
+The sampler takes \texttt{argsort(coverage)[0]}, which its comment describes as the earliest such date.
+However, NumPy's default sort is not stable, and its vectorised kernels differ between processors.\footnote{Passing \texttt{kind="stable"} fixes the rule. Our frozen targets are the earliest tied date on 73\% of patches.}
+On two CPU types available to us, the same code selects a different target for 60\% of test patches.
+Under our protocol, where a different target can also change the inputs, the released UnCRtainTS scores 28.42 and 27.89\dB on the two sets of targets, with a difference of up to 4.9\dB on a single ROI.
+This 0.53\dB shift equals the overall difference between UnCRtainTS and our temporal network.
 
-\emph{(v) Inputs show snow that the targets do not.}
-On 12\% of test patches (448) some input shows snow (NDSI${>}0.4$, B8${>}0.11$) on at least 5\% of the patch in pixels the cloud mask calls clear, while only 46 targets have more than 5\% snow (23 of them among the 448); two thirds of these patches come from one Balkan ROI (Europe 1970/20, 94\% of its patches).
-Masks and snow interact: s2cloudless also flags many NDSI-snow pixels as cloud (counting masked pixels, 1{,}389 patches show input snow), either confusing snow with cloud or ice cloud with snow.
-A model that reproduces the snow it sees is penalised there.
+\emph{(v) Duplicates.}
+The released \texttt{train} directory holds byte-identical copies of Africa 2017/32, America 1158/106 and Australia 1868/73.
+The UnCRtainTS split lists exclude them, but a loader that reads every tile under \texttt{train} does not. Networks we trained this way scored 1.0 to 1.9\dB higher on these ROIs than the same networks trained on the official split, against 0.4 to 0.7\dB on the other ROIs.
 
-\emph{(vi) Re-scoring does not reproduce the published numbers.}
-The released UnCRtainTS weights score 28.98\dB on all 13 bands under our re-implementation of its sampler, against the published 27.84\dB (U-TAE: 27.54 against 27.05\dB).
-Different cloud masks or tie-breaking (ii) could explain this; we have not isolated the cause.
+\emph{(vi) Published scores.}
+The released UnCRtainTS weights score 28.98\dB on all 13 bands under our re-implementation of its sampler, against the published 27.84\dB (U-TAE: 27.54 vs.\ 27.05\dB).
+Different cloud masks or the tie-break (iv) could explain this, but we have not isolated the cause.
 
 \paragraph{Our protocol.}
-We keep the benchmark's sampler for comparability, but exclude the target from the inputs, use the frozen dates, and re-run every baseline on exactly our samples (3{,}716 test patches).
-We report results by temporal gap and by the share of the patch that no input sees clear, and we also report the UnCRtainTS protocol.
+We keep the benchmark's sampler for comparability, but exclude the target from the inputs and use the frozen dates.
+Every baseline is re-run on the same samples (3{,}716 test patches), and we also report results under the original sampling.

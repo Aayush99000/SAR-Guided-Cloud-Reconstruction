@@ -213,7 +213,7 @@ except FileNotFoundError:
 for n in ("diagonal_1", "utae"):
     num[f"psnr13_{n}"] = {p: float(D[(n, p)].PSNR_13.mean()) for p in ("ours", "uncrtaints")}
 # finding (ii) under our protocol: UnCRtainTS on the targets that the other node type selects
-C3 = R / "uncrtaints_diagonal_1" / "ours" / "test_metrics_c3003.csv"
+C3 = R / "uncrtaints_diagonal_1" / "ours" / "test_metrics_other_node.csv"
 if C3.exists():
     c3 = pd.read_csv(C3).set_index("patch_id").loc[ref]
     dc3 = c3.psnr.values - D[("diagonal_1", "ours")].psnr.values
@@ -222,7 +222,7 @@ if C3.exists():
         "patches_changed": float((np.abs(dc3) > 1e-6).mean()),
         "max_roi_abs_diff": float(pd.Series(dc3).groupby(T).mean().abs().max())}
 # the same for UnCRtainTS-L2 under the UnCRtainTS protocol (the run first committed in a8dd581)
-L3 = R / "uncrtaints_multitemporalL2" / "uncrtaints" / "test_metrics_c3003.csv"
+L3 = R / "uncrtaints_multitemporalL2" / "uncrtaints" / "test_metrics_other_node.csv"
 if L3.exists():
     ref_u = D[("multitemporalL2", "uncrtaints")]
     l3 = pd.read_csv(L3).set_index("patch_id").loc[ref_u.patch_id.values]
@@ -233,13 +233,19 @@ if L3.exists():
         "max_roi_abs_diff": float(pd.Series(dl3).groupby(tiles(ref_u)).mean().abs().max())}
 
 # ---------------------------------------------------------------- Table 1: main comparison
-rows = [r for r in [("Least-cloudy input", "least_cloudy"), ("Composite $x_1$", "composite"),
+rows = [r for r in [("Least cloudy input", "least_cloudy"), ("Composite $x_1$", "composite"),
                     ("Nearest clear pixel", "nearest_clear")] if r[1] in TRIVIAL] + [
         ("U-TAE~\\cite{garnot2021utae}", "utae"),
-        ("UnCRtainTS, $L_2$~\\cite{ebel2023uncrtaints}", "multitemporalL2"),
+        ("UnCRtainTS-$L_2$~\\cite{ebel2023uncrtaints}", "multitemporalL2"),
         ("UnCRtainTS~\\cite{ebel2023uncrtaints}", "diagonal_1"),
-        ("Single-composite network", "v1"),
+        ("Composite network (ours)", "v1"),
         ("\\textbf{Temporal network (ours)}", "full")]
+# parameters and what each model is given: cloud masks, target date ("--": no learning)
+INFO = {"least_cloudy": ("--", "\\cmark", "\\xmark"), "composite": ("--", "\\cmark", "\\xmark"),
+        "nearest_clear": ("--", "\\cmark", "\\cmark"),
+        "utae": ("1.3\\,M", "\\xmark", "\\xmark"), "multitemporalL2": ("0.6\\,M", "\\xmark", "\\xmark"),
+        "diagonal_1": ("0.6\\,M", "\\xmark", "\\xmark"), "v1": ("128\\,M", "\\cmark", "\\xmark"),
+        "full": ("129\\,M", "\\cmark", "\\cmark")}
 COLS = ["psnr", "psnr_cloud", "psnr_obs", "rmse", "ssim", "sam", "lpips"]   # table column order
 hi_better = {"psnr", "ssim", "psnr_cloud", "psnr_obs"}
 colval = {k: [np.nanmean(D[(r[1], "ours")][k].values) for r in rows] for k in COLS}
@@ -248,13 +254,10 @@ best_u = max(D[(r[1], "uncrtaints")]["psnr"].mean() for r in rows if (r[1], "unc
 lines = []
 for label, key in rows:
     d = D[(key, "ours")]
-    cells = []
+    cells = list(INFO.get(key, ("--", "--", "--")))
     for k in COLS:
         v = np.nanmean(d[k].values)
         s = fmt(v, k)
-        if key in ("v1", "full") and k == "psnr":
-            a, b = (x[k].mean() for x in seeds[(key, "ours")])
-            s += f"\\,{{\\scriptsize$\\pm${abs(a - b) / 2:.{3 if k in ('ssim', 'lpips') else 2}f}}}"
         if np.isclose(v, best[k]):
             s = f"\\textbf{{{s}}}"
         cells.append(s)
@@ -277,6 +280,8 @@ for label, key in rows:
     num[f"main_{key}"]["psnr_near"] = float(d.psnr.values[~FAR].mean())
     num[f"main_{key}"]["psnr_far"] = float(d.psnr.values[FAR].mean())
     num[f"main_{key}"]["psnr_clean"] = float(d.psnr.values[CLEAN].mean())
+num["seed_psnr_gap"] = {k: float(abs(seeds[(k, "ours")][0].psnr.mean() - seeds[(k, "ours")][1].psnr.mean()))
+                       for k in ("v1", "full")}
 num["main_paste"] = {k: float(np.nanmean(D[("paste", "ours")][k].values)) for k in COLS}
 (OUT / "tables").mkdir(parents=True, exist_ok=True)
 (OUT / "tables" / "main.tex").write_text("\n".join(lines) + "\n")
@@ -396,6 +401,33 @@ if ("nearest_clear", "ours") in D:
         "fully_observed_n": int(FO.sum()), "nearest_psnr_fully_observed": float(NCd.psnr.values[FO].mean()),
         "full_psnr_fully_observed": float(Fd.psnr.values[FO].mean())}
 
+# ---------------------------------------------------------------- Table: paired PSNR differences by subset
+def pfmt(p):
+    half_up = lambda v, nd: f"{np.floor(v * 10 ** nd + 0.5 + 1e-9) / 10 ** nd:.{nd}f}"   # 0.125 -> 0.13
+    return "$<$0.001" if p < 0.001 else half_up(p, 3) if p < 0.01 else half_up(p, 2)
+
+
+ALL = np.ones(len(T), bool)
+SUBSETS = [("All patches", "psnr", ALL), ("\\quad observed", "psnr_obs", ALL),
+           ("\\quad never observed", "psnr_cloud", ALL),
+           ("Fully observed", "psnr", NEVER == 0), ("$>$90\\% never obs.", "psnr", NEVER > 0.9),
+           ("Near ($\\le$60\\,d)", "psnr", ~FAR), ("\\quad observed", "psnr_obs", ~FAR),
+           ("\\quad never observed", "psnr_cloud", ~FAR),
+           ("Far ($>$60\\,d)", "psnr", FAR), ("\\quad observed", "psnr_obs", FAR),
+           ("\\quad never observed", "psnr_cloud", FAR), ("Without snow", "psnr", ~SNOW)]
+lines, num["table_diffs"] = [], []
+for lab, k, m in SUBSETS:
+    dd, dv = (F[k].values - U[k].values)[m], (V[k].values - U[k].values)[m]
+    ok = np.isfinite(dd)
+    r = {"subset": lab, "metric": k, "n": int(ok.sum()), "diff": boot(dd, T[m]), "p": signflip(dd, T[m]),
+         "rois": [roi_wins(F[k].values[m], U[k].values[m], T[m]), int(len(eligible(T[m][ok])))],
+         "v1_diff": boot(dv, T[m]), "v1_p": signflip(dv, T[m])}
+    num["table_diffs"].append(r)
+    n = f"{r['n']:,}".replace(",", "{,}")
+    lines.append(f"{lab} & {n} & {ci(*r['diff'])} & {r['rois'][0]}/{r['rois'][1]} & {pfmt(r['p'])} & "
+                 f"${r['v1_diff'][0]:+.2f}$ \\\\")
+(OUT / "tables" / "diffs.tex").write_text("\n".join(lines) + "\n")
+
 # ---------------------------------------------------------------- test-time probes and attention (seed 42, CPU)
 PR = R / "probes_a08_s42"
 if (PR / "none" / "test_metrics_nfe3.csv").exists():
@@ -439,7 +471,10 @@ if AT.exists():
 REG = {"europa": "Europe", "africa": "Africa", "asiaWest": "W.\\,Asia", "asiaEast": "E.\\,Asia", "america": "America"}
 PLACE = {"asiaEast/ROIs1868/73": "Australia"}   # filed under asiaEast in the archive; 18.4 S, 144.4 E
 lines, roi_rows = [], []
-for t in sorted(np.unique(T)):
+def roi_label(t):
+    reg, roi, tile = t.split("/")
+    return f"{PLACE.get(t, REG[reg])} {roi.replace('ROIs', '')}/{tile}"
+for t in sorted(np.unique(T), key=lambda t: roi_label(t).replace("\\,", " ")):
     m = T == t
     reg, roi, tile = t.split("/")
     lab = f"{PLACE.get(t, REG[reg])} {roi.replace('ROIs', '')}/{tile}" + ("$^\\dagger$" if t in DUP else "")
@@ -449,23 +484,23 @@ for t in sorted(np.unique(T)):
          "full": float(F.psnr.values[m].mean())}
     r["diff"] = r["full"] - r["unc"]
     roi_rows.append(r)
-    lat = f"{abs(r['lat']):.0f}{'N' if r['lat'] >= 0 else 'S'}"
+    lat = f"{abs(r['lat']):.0f}$^\\circ${'N' if r['lat'] >= 0 else 'S'}"
     lines.append(f"{lab} & {lat} & {100 * r['far']:.0f} & {100 * r['never']:.0f} & {100 * r['snow']:.0f} & "
                  f"{r['unc']:.2f} & {r['full']:.2f} & ${r['diff']:+.2f}$ \\\\")
 num["per_roi"] = roi_rows
 (OUT / "tables" / "roi.tex").write_text("\n".join(lines) + "\n")
 
 # ---------------------------------------------------------------- Table: ablation ladder (seed 42)
-abl = [("Single composite", "ts_v1_official", None),
-       ("+ cloud-mask input", "ts_mask_official_final", "prev"),
-       ("All dates, stacked as channels", "ts_temporal_concat_official_final", "prev"),
-       ("All dates, per-pixel attention (ours)", "ts_temporal_a08_official", "prev"),
-       ("\\quad without target DOY in $e$", "ts_temporal_nodoy_official_final", "ts_temporal_a08_official")]
+abl = [("Composite network", "ts_v1_official", None),
+       ("\\quad + mask input", "ts_mask_official_final", "prev"),
+       ("\\quad + stacked dates", "ts_temporal_concat_official_final", "prev"),
+       ("\\quad + attention", "ts_temporal_a08_official", "prev"),
+       ("\\quad w/o target date", "ts_temporal_nodoy_official_final", "ts_temporal_a08_official")]
 A = {e: ours(e) for _, e, _ in abl}
 lines, prev = [], None
 for label, e, against in abl:
     d = A[e]
-    cells = [fmt(d[k].mean(), k) for k in METRICS] + [fmt(d.psnr.values[~FAR].mean(), "psnr"),
+    cells = [fmt(d[k].mean(), k) for k in ("psnr", "ssim")] + [fmt(d.psnr.values[~FAR].mean(), "psnr"),
                                                      fmt(d.psnr.values[FAR].mean(), "psnr")]
     if against is None:
         delta = "--"
@@ -548,7 +583,7 @@ for var, lab in [("off", "off"), ("D15_r0", "15"), ("D30_r0", "30"), ("D60_r0", 
 # ---------------------------------------------------------------- stratification: temporal gap, never-observed share
 gbins = [(-1, 15, "$\\le$15"), (15, 30, "16--30"), (30, 60, "31--60"), (60, 120, "61--120"), (120, 10**4, "$>$120")]
 gplain = ["≤15", "16–30", "31–60", "61–120", ">120"]
-SER = [("unc", "UnCRtainTS", U), ("v1", "single composite", V), ("full", "ours", F), ("paste", "ours + paste-back", P)]
+SER = [("unc", "UnCRtainTS", U), ("v1", "composite network", V), ("full", "temporal network", F), ("paste", "paste-back", P)]
 gap_rows = []
 for lo, hi, lab in gbins:
     m = (GAP > lo) & (GAP <= hi)
@@ -562,7 +597,7 @@ for lo, hi, lab in gbins:
     gap_rows.append(r)
 num["by_gap"] = gap_rows
 nbins = [(-1, 0, "0"), (0, 0.1, "0--10"), (0.1, 0.5, "10--50"), (0.5, 0.9, "50--90"), (0.9, 1.01, "$>$90")]
-nplain = ["0", "0–10", "10–50", "50–90", ">90"]
+nplain = ["0", ">0–10", "10–50", "50–90", ">90"]
 never_rows = []
 for lo, hi, lab in nbins:
     m = (NEVER > lo) & (NEVER <= hi)
@@ -602,35 +637,55 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-plt.rcParams.update({"font.family": "serif", "font.size": 8, "axes.spines.top": False, "axes.spines.right": False})
+plt.rcParams.update({"font.family": "serif", "font.serif": ["Times New Roman", "Nimbus Roman", "Times", "DejaVu Serif"],
+                     "mathtext.fontset": "stix", "pdf.fonttype": 42, "ps.fonttype": 42,
+                     "font.size": 8, "axes.spines.top": False, "axes.spines.right": False})
 COL = {"full": "#257de0", "unc": "#f47230", "v1": "#00b894", "paste": "#f2a600"}   # validated categorical slots
 INK = "#222222"
-fig, ax = plt.subplots(1, 2, figsize=(6.9, 1.95), gridspec_kw={"width_ratios": [1.15, 1]})
-x = np.arange(len(gap_rows))
-for key, lab, _ in SER:
-    y = [r[f"{key}_psnr"] for r in gap_rows]
-    ax[0].plot(x, y, "-o", color=COL[key], lw=2, ms=4.5, label=lab, mec="white", mew=0.8, zorder=3)
-ax[0].set_xticks(x, [f"{g}\nn={r['n']}" for g, r in zip(gplain, gap_rows)], fontsize=6.5)
-ax[0].set_xlabel("days from the target to the nearest input date")
-ax[0].set_ylabel("PSNR (dB)")
+# Figure 1 (page 1): when the inputs and targets of the standard test sampling were acquired
+fig, ax = plt.subplots(1, 2, figsize=(3.3, 1.35), gridspec_kw={"width_ratios": [1.25, 1]})
+mon = np.arange(1, 13)
+in_m = pd.Series([int(d[5:7]) for r in MO.input_dates for d in r.split()]).value_counts()
+tg_m = pd.Series([int(d[5:7]) for d in MO.target_date]).value_counts()
+in_pct = np.array([in_m.get(i, 0) for i in mon]) / in_m.sum() * 100
+tg_pct = np.array([tg_m.get(i, 0) for i in mon]) / tg_m.sum() * 100
+ax[0].bar(mon - 0.2, in_pct, 0.4, color=COL["full"], label="inputs", zorder=3)
+ax[0].bar(mon + 0.2, tg_pct, 0.4, color=COL["unc"], label="targets", zorder=3)
+ax[0].set_xticks(mon, list("JFMAMJJASOND"), fontsize=7)
+ax[0].set_ylabel("share (%)", fontsize=7)
+ax[0].tick_params(axis="y", labelsize=7)
+ax[0].legend(frameon=False, fontsize=7, loc="upper right", handlelength=1)
+ax[0].set_title("(a) month of acquisition", fontsize=7.5)
 ax[0].grid(axis="y", color="#e6e6e6", lw=0.6, zorder=0)
-ax[0].legend(frameon=False, fontsize=6.5, loc="lower left")
-ax[0].set_title("(a) PSNR by temporal gap", fontsize=8)
-xn = np.arange(len(never_rows))
-for off, key, lab, c in ((-0.19, "diff_full_unc", "ours", COL["full"]),
-                         (0.19, "diff_v1_unc", "single composite", COL["v1"])):
-    m = np.array([r[key][0] for r in never_rows])
-    lo = m - np.array([r[key][1] for r in never_rows])
-    hi = np.array([r[key][2] for r in never_rows]) - m
-    ax[1].bar(xn + off, m, 0.36, color=c, label=lab, zorder=3)
-    ax[1].errorbar(xn + off, m, yerr=[lo, hi], fmt="none", ecolor=INK, elinewidth=0.8, capsize=1.5, zorder=4)
-ax[1].axhline(0, color=INK, lw=0.8)
-ax[1].set_xticks(xn, [f"{g}%\nn={r['n']}\n{r['rois']} ROIs" for g, r in zip(nplain, never_rows)], fontsize=6)
-ax[1].set_xlabel("share of the patch cloudy in every input")
-ax[1].set_ylabel("PSNR difference to\nUnCRtainTS (dB)")
-ax[1].grid(axis="y", color="#e6e6e6", lw=0.6, zorder=0)
-ax[1].legend(frameon=False, fontsize=6.5, loc="upper left")
-ax[1].set_title("(b) Difference by never-observed share", fontsize=8)
+g = np.sort(GAP)
+ax[1].plot(g, 100 * (1 - np.arange(1, len(g) + 1) / len(g)), color=INK, lw=1.4)
+ax[1].axvline(GAP_SPLIT, color=COL["unc"], lw=1, ls="--")
+ax[1].text(GAP_SPLIT + 8, 100 * FAR.mean() + 4, f"{100 * FAR.mean():.0f}%", fontsize=7, color=INK)
+ax[1].set_xlim(0, 330)
+ax[1].set_xticks([0, 60, 120, 180, 240, 300])
+ax[1].set_ylim(0, 100)
+ax[1].set_xlabel("days to nearest input", fontsize=7, labelpad=1)
+ax[1].set_ylabel("targets farther (%)", fontsize=7)
+ax[1].tick_params(labelsize=7)
+ax[1].set_title("(b) target–input gap", fontsize=7.5)
+fig.tight_layout(pad=0.2, w_pad=0.6)
+(OUT / "figures").mkdir(parents=True, exist_ok=True)
+fig.savefig(OUT / "figures" / "teaser.pdf", bbox_inches="tight", pad_inches=0.01)
+num["teaser"] = {"input_month_pct": dict(zip(mon.tolist(), in_pct.round(2).tolist())),
+                 "target_month_pct": dict(zip(mon.tolist(), tg_pct.round(2).tolist())), "far_pct": float(100 * FAR.mean())}
+plt.close(fig)
+
+fig, ax0 = plt.subplots(figsize=(3.3, 1.4))
+x = np.arange(len(gap_rows))
+for (key, lab, _), mk in zip(SER[:3], ("s", "^", "o")):   # paste-back equals ours beyond 15 d; it is reported in the text
+    y = [r[f"{key}_psnr"] for r in gap_rows]
+    ax0.plot(x, y, "-", marker=mk, color=COL[key], lw=1.6, ms=4, label=lab, mec="white", mew=0.7, zorder=3)
+ax0.set_xticks(x, [f"{g}\nn={r['n']:,}" for g, r in zip(gplain, gap_rows)], fontsize=6.5)
+ax0.set_xlabel("days from the target to the nearest input date", fontsize=7)
+ax0.set_ylabel("PSNR (dB)", fontsize=7)
+ax0.tick_params(axis="y", labelsize=7)
+ax0.grid(axis="y", color="#e6e6e6", lw=0.6, zorder=0)
+ax0.legend(frameon=False, fontsize=6.5, loc="lower left")
 fig.tight_layout(pad=0.3)
 (OUT / "figures").mkdir(parents=True, exist_ok=True)
 fig.savefig(OUT / "figures" / "stratified.pdf", bbox_inches="tight")

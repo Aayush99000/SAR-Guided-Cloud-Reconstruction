@@ -158,10 +158,10 @@ Replacing each SAR channel by its patch mean lowers PSNR by 0.79\dB ($p{=}0.009$
 The drop comes from never-observed pixels, and fully observed patches are unaffected.
 Removing the clear-fraction bias of \cref{eq:attn} lowers PSNR to 18.2\dB.
 Removing the null token lowers it to 22.1\dB, with a drop of 12.8\dB on never-observed pixels and none on fully observed patches.
-Replacing the learned date weights by weights proportional to each date's clear fraction, with the null weight kept, changes PSNR by PROBEC\dB.
 
 At the finest scale, pixels that no input observes put on average 95\% of their attention on the null token, against 7\% for other pixels.
 Where two or more dates are clear, the nearest and the least cloudy date receive 43\% and 44\% of the date weight, close to the 43\% that equal weights would give.
+Replacing the learned date weights by weights proportional to $\rho^k_\ell(p)$, with the null weight kept, lowers PSNR by only 0.14\dB ($p{=}0.005$, 10 of 13 ROIs), mostly on near targets.
 The attention therefore spreads its weight over the clear dates rather than selecting one.
 
 \TODO{Train the same network with $t\equiv1$ (direct regression) and report it as a row of \cref{tab:ablation}.}

@@ -101,3 +101,12 @@ These numbers are not traceable to a file in the repository:
 - **Published UnCRtainTS 27.84 dB and U-TAE 27.05 dB.** These are from the papers and are not in the repository.
 - **Order of the VV/VH bands in the SAR input.**
 - **The two CPU models behind property (iv),** if they can be named.
+
+## Result added after round 6
+
+The masked-mean probe (round-4 item M3) finished:
+- **Probe.** The learned date weights are replaced by weights proportional to ρ, with the null weight kept.
+- **Result.** PSNR changes by −0.14 dB [−0.21, −0.07] (p=0.005, worse on 10 of 13 ROIs).
+- **Split by gap.** Near targets: −0.19 dB (p=0.006). Far targets: −0.05 dB (p=0.31).
+- **Where it goes.** Sec. 6.3 places it next to the attention statistics. It supports the claim in the abstract that the attention averages the clear dates.
+- **Data.** Shards are merged in `results/probes_a08_s42/masked_mean/`.

@@ -59,7 +59,8 @@ def main() -> None:
                 s.set_linewidth(0.4)
             tag = None
             if c < 3:
-                tag = f"{100 * cover[c]:.0f}% cloud"
+                v = 100 * cover[c]   # never round a partly clear date up to 100% (or down to 0%)
+                tag = f"{round(v) if v in (0, 100) else min(max(round(v), 1), 99)}% cloud"
             elif c == 4:
                 tag = f"{unc.psnr[idx]:.1f} dB / {unc.lpips[idx]:.2f}"
             elif c == 5:

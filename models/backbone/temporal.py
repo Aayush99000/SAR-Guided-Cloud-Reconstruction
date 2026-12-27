@@ -188,6 +188,8 @@ class TemporalEncoder(nn.Module):
 # Test-time probes, set by train/evaluate.py --probe and empty otherwise:
 #   "no_bias"  drop the log clear-fraction bias from the attention logits
 #   "no_null"  remove the null token from the softmax
+#   "masked_mean"  keep the learned null weight but spread the rest over the dates in
+#              proportion to their clear fraction (equal weights on clear dates)
 PROBES: set = set()
 # Attention record for scripts/attention_stats.py: when a list, every fusion call
 # appends its head-averaged weights over the T dates and the null token, (B, T+1, H, W)
@@ -230,7 +232,11 @@ class TemporalFusion(nn.Module):
             w = logits.float().softmax(dim=1).to(v.dtype)                                 # (B, T, nh, H, W)
             return h + self.proj((w[:, :, :, None] * v).sum(1).reshape(B, C, H, W))
         null = (q[:, 0] * self.null_k.to(q.dtype)[None, :, :, None, None]).sum(2) * scale   # (B, nh, H, W)
-        w = torch.cat([logits, null[:, None]], dim=1).float().softmax(dim=1).to(v.dtype)    # (B, T+1, nh, H, W)
+        w = torch.cat([logits, null[:, None]], dim=1).float().softmax(dim=1)               # (B, T+1, nh, H, W)
+        if "masked_mean" in PROBES:
+            c = bias.float().exp().expand(B, T, nh, H, W)                                    # clear fraction
+            w = torch.cat([(1.0 - w[:, T:]) * c / c.sum(1, keepdim=True), w[:, T:]], dim=1)
+        w = w.to(v.dtype)
         if RECORD is not None:
             RECORD.append(w.detach().float().mean(2))
         null_v = self.null_v[None] + self.null_v_cond(cond.float()).view(B, nh, d)      # (B, nh, d)

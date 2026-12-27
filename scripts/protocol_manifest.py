@@ -46,9 +46,10 @@ PROTOCOLS = {"ours": True, "uncrtaints": False}   # protocol -> exclude_target_f
 BASELINES = ("composite", "least_cloudy", "nearest_clear")
 
 
-def nearest_clear(s) -> torch.Tensor:
+def nearest_clear(s, least_cloudy: int) -> torch.Tensor:
     """Per pixel, the clear value from the input closest in time to the target;
-    pixels clear in no input get the per-band median of the filled ones."""
+    pixels clear in no input get the per-band median of the filled ones, and a
+    patch with no clear pixel at all copies its least cloudy input."""
     stack, clear = s["cloudy_stack"], s["input_masks"][:, 0] < 0.5       # (T,C,H,W), (T,H,W)
     out = stack.mean(0)
     filled = torch.zeros_like(clear[0])
@@ -56,7 +57,9 @@ def nearest_clear(s) -> torch.Tensor:
         take = clear[k] & ~filled
         out[:, take] = stack[k][:, take]
         filled |= take
-    if filled.any() and not filled.all():
+    if not filled.any():
+        return stack[least_cloudy].clone()
+    if not filled.all():
         out[:, ~filled] = out[:, filled].median(dim=1).values[:, None]
     return out
 
@@ -124,7 +127,7 @@ def score_baselines(ds: SEN12MSCRTSDataset, protocol: str, out_dir: Path, worker
         meta = s["metadata"]
         k = int(s["input_masks"].flatten(1).mean(1).argmin())   # least-cloudy input (cover = mask mean)
         make = {"composite": lambda: s["cloudy"], "least_cloudy": lambda: s["cloudy_stack"][k],
-                "nearest_clear": lambda: nearest_clear(s)}
+                "nearest_clear": lambda: nearest_clear(s, k)}
         preds = {name: make[name]() for name in names}
         target, mask = s["clean"][None], s["cloud_mask"][None]
         base = {"patch_id": meta["patch_id"], "cloud_coverage": meta["cloud_coverage"],

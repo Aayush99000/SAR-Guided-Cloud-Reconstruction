@@ -154,6 +154,7 @@ for n in TRIVIAL:
     D[(n, "ours")] = trivial(n)
 D[("paste", "ours")] = mean2(paste("paste_a08_s42_e60"), paste("paste_a08_s1_e100"))
 seeds = {("v1", p): (ours(S42["v1"], p), ours(S1["v1"], p)) for p in ("ours", "uncrtaints")}
+S42f = ours(S42["full"])   # the seed-42 temporal model, reference for the test-time probes
 seeds.update({("full", p): (ours(S42["full"], p), ours(S1["full"], p)) for p in ("ours", "uncrtaints")})
 seeds[("paste", "ours")] = (paste("paste_a08_s42_e60"), paste("paste_a08_s1_e100"))
 
@@ -385,6 +386,54 @@ num["grid"]["v1_unc_psnr_far"] = {"diff": boot((V.psnr.values - U.psnr.values)[F
                                   "p": signflip((V.psnr.values - U.psnr.values)[FAR], T[FAR]),
                                   "rois": [roi_wins(V.psnr.values[FAR], U.psnr.values[FAR], T[FAR]),
                                            int(len(eligible(T[FAR])))]}
+
+# ---------------------------------------------------------------- the nearest clear pixel against our model
+if ("nearest_clear", "ours") in D:
+    NCd, Fd, FO = D[("nearest_clear", "ours")], D[("full", "ours")], NEVER == 0
+    num["nearest_vs_full"] = {
+        "diff": boot(NCd.psnr.values - Fd.psnr.values, T), "p": signflip(NCd.psnr.values - Fd.psnr.values, T),
+        "rois_nearest_ahead": roi_wins(NCd.psnr.values, Fd.psnr.values, T), "rois": int(len(eligible(T))),
+        "fully_observed_n": int(FO.sum()), "nearest_psnr_fully_observed": float(NCd.psnr.values[FO].mean()),
+        "full_psnr_fully_observed": float(Fd.psnr.values[FO].mean())}
+
+# ---------------------------------------------------------------- test-time probes and attention (seed 42, CPU)
+PR = R / "probes_a08_s42"
+if (PR / "none" / "test_metrics_nfe3.csv").exists():
+    p0 = pd.read_csv(PR / "none" / "test_metrics_nfe3.csv")
+    assert (p0.patch_id.values == ref).all()
+    num["probe"] = {"none_psnr": float(p0.psnr.mean()), "cpu_minus_gpu": float((p0.psnr.values - S42f.psnr.values).mean())}
+    for name in ("sar_mean", "no_bias", "no_null", "masked_mean"):
+        f = PR / name / "test_metrics_nfe3.csv"
+        if not f.exists():
+            continue
+        q = pd.read_csv(f)
+        assert (q.patch_id.values == ref).all()
+        d, dc = q.psnr.values - p0.psnr.values, q.psnr_cloud.values - p0.psnr_cloud.values
+        r = {"psnr": float(q.psnr.mean()), "diff": boot(d, T), "p": signflip(d, T),
+             "rois_worse": roi_wins(p0.psnr.values, q.psnr.values, T), "diff_never_px": boot(dc, T),
+             "p_never_px": signflip(dc, T), "rois_worse_never_px": roi_wins(p0.psnr_cloud.values, q.psnr_cloud.values, T),
+             "diff_sam": float((q.sam - p0.sam).mean()), "diff_ssim": float((q.ssim_ref - p0.ssim_ref).mean())}
+        for tag, m in (("far", FAR), ("near", ~FAR), ("never_gt90", NEVER > 0.9), ("fully_observed", NEVER == 0)):
+            r[f"diff_{tag}"] = boot(d[m], T[m])
+            r[f"p_{tag}"] = signflip(d[m], T[m])
+        num["probe"][name] = r
+AT = R / "attention_a08_s42" / "attention_stats.csv"
+if AT.exists():
+    at = pd.read_csv(AT)
+    assert (at.patch_id.values == ref).all()
+    def pxmean(v, n, m=slice(None)):
+        x, w = at[v].values[m], at[n].values[m]
+        ok = np.isfinite(x)
+        return float((x[ok] * w[ok]).sum() / w[ok].sum())
+    num["attention"] = {"res": int(at.res.iloc[0]), "null_never": pxmean("null_never", "n_never"),
+                        "null_seen": pxmean("null_seen", "n_seen"), "cloudy_seen": pxmean("cloudy_seen", "n_seen"),
+                        "share_nearest": pxmean("share_nearest", "n_multi"),
+                        "share_leastcloudy": pxmean("share_leastcloudy", "n_multi"),
+                        "share_chance": pxmean("share_chance", "n_multi"),
+                        "patches_multi": int((at.n_multi > 0).sum())}
+    for tag, m in (("far", FAR), ("near", ~FAR)):
+        num["attention"][f"share_nearest_{tag}"] = pxmean("share_nearest", "n_multi", m)
+        num["attention"][f"share_chance_{tag}"] = pxmean("share_chance", "n_multi", m)
 
 # ---------------------------------------------------------------- per-ROI table
 REG = {"europa": "Europe", "africa": "Africa", "asiaWest": "W.\\,Asia", "asiaEast": "E.\\,Asia", "america": "America"}

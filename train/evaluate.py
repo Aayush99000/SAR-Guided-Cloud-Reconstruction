@@ -736,9 +736,9 @@ def _parse_args() -> Tuple[argparse.Namespace, List[str]]:
         help="Score only samples K, K+N, K+2N, ... (split a CPU run across jobs)",
     )
     parser.add_argument(
-        "--probe", nargs="*", default=[], choices=["no_bias", "no_null", "sar_mean"],
+        "--probe", nargs="*", default=[], choices=["no_bias", "no_null", "sar_mean", "masked_mean"],
         help="Test-time probes: drop the clear-fraction attention bias, drop the null token, "
-             "or replace each SAR channel by its patch mean",
+             "replace each SAR channel by its patch mean, or weight the dates by clear fraction (masked_mean)",
     )
     parser.add_argument(
         "--batch-size", type=int, default=None, metavar="N",

@@ -39,6 +39,17 @@
    "patches_changed": 0.8022066738428417,
    "max_roi_abs_diff": 4.913740622897108
   },
+  "full_ours_other_targets": {
+   "psnr": 29.461090476443616,
+   "psnr_frozen": 28.95693475065755,
+   "diff_unc": [
+    1.5692525133249962,
+    -0.6011549352513996,
+    3.6856388425530646
+   ],
+   "p_unc": 0.150146484375,
+   "rois_full_beats_unc": 9
+  },
   "l2_uprot_other_targets": {
    "psnr": 28.161727595765573,
    "psnr_frozen": 28.691621025873847,

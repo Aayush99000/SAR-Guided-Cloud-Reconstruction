@@ -65,7 +65,7 @@ The sampler takes \texttt{argsort(coverage)[0]}, which a code comment describes 
 However, NumPy's default sort is not stable, and its vectorised kernels differ between processors.\footnote{Passing \texttt{kind="stable"} fixes the rule. We froze the targets of our first runs, which are the earliest tied date on 73\% of patches.}
 On an Intel Xeon E5-2680 v4 (with AVX2) and an E5-2680 v2 (without), both running NumPy 2.4.3, the same code selects a different target for 60\% of test patches.
 Under our protocol, where a different target can also change the inputs, the released UnCRtainTS scores 28.42 and 27.89\dB on the two sets of targets, with a difference of up to 4.9\dB on a single ROI.
-This 0.53\dB shift equals the temporal network's overall lead over UnCRtainTS.
+The temporal network moves the other way, from 28.96 to 29.46\dB, so its lead over UnCRtainTS rises from 0.53\dB (ahead on 6 of 13 ROIs, $p{=}0.61$) to 1.57\dB (9 of 13, $p{=}0.15$).
 
 \emph{(v) Duplicates.}
 The released \texttt{train} directory holds byte-identical copies of Africa 2017/32, America 1158/106 and Australia 1868/73.

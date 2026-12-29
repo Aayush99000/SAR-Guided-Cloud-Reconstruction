@@ -61,7 +61,7 @@ Three fresh reviewers read the round-6 draft (commit d6b3c91) independently:
 | S3 validation mismatch into the audit | **Done.** Sec. 3 (ii): 69% vs 24% of composite pixels within 30 days. |
 | S4 intervals and median | **Done.** Intervals by test inversion. The median ROI difference (−0.16 dB) is in Sec. 6.1. |
 | S5 snow flag | **Done** (see evidence 4). |
-| S6 other-node targets | **Running.** Jobs 13083299 (seed 42) and 13083300 (seed 1) are queued on the GPU partition, with expected starts on 2026-12-28 at 23:47 and 2026-12-29 at 03:47. One sentence goes into Sec. 3 (iv) when they finish. The footnote already states which rule the frozen dates follow. |
+| S6 other-node targets | **Done.** Job 13083299 (seed 42) finished; job 13083300 (seed 1) was killed externally (SIGKILL at batch 237/465, 7.3 GB of 64 GB used) and rerun as 13104466, which finished. On the targets chosen by the E5-2680 v2, the temporal network (two-seed mean) scores 29.46 dB against 28.96 dB on the frozen targets, while UnCRtainTS drops from 28.42 to 27.89 dB. The lead grows from 0.53 dB (6 of 13 ROIs, p = 0.61) to 1.57 dB [−0.60, 3.69] (9 of 13, p = 0.15). One sentence added to Sec. 3 (iv), replacing "This 0.53 dB shift equals…". Stored in `numbers.json` under `protocol.full_ours_other_targets`. |
 | S7 hedges | **Done.** "One-seed ablation"; "tends to be worse where a clear input is close in time". |
 | S8 OOD probes | **Done.** One sentence for both, and the caveat is reworded ("the probes show reliance, not necessity"). |
 | S9 target-date SAR | **Done** (Limitations). |
@@ -139,7 +139,7 @@ The quantifier share stays high because the method is per date and per pixel ("e
    - a third seed.
 2. Title (C1).
 3. Numbers we cannot trace in the repository: "about nine days" per 100 epochs, and the seed-1 best-validation epochs 10 and 44.
-4. The other-node result (S6), when the queued jobs finish.
+4. ~~The other-node result (S6).~~ Done: added to Sec. 3 (iv).
 5. Before submission:
    - turn off the TODO notes;
    - decide on code release;

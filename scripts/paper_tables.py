@@ -248,6 +248,16 @@ if C3.exists():
         "psnr": float(c3.psnr.mean()), "psnr_frozen": float(D[("diagonal_1", "ours")].psnr.mean()),
         "patches_changed": float((np.abs(dc3) > 1e-6).mean()),
         "max_roi_abs_diff": float(pd.Series(dc3).groupby(T).mean().abs().max())}
+    # the temporal network (two-seed mean) on the same targets, and its paired difference from UnCRtainTS there
+    F3 = [R / r / "ours" / "metrics" / "test_metrics_nfe3.csv"
+          for r in ("ts_temporal_a08_official_othernode", "ts_temporal_a08_official_s1_final_othernode")]
+    if all(p.exists() for p in F3):
+        f3 = mean2(*[_load(p).set_index("patch_id").loc[ref].reset_index() for p in F3])
+        d3 = f3.psnr.values - c3.psnr.values
+        num["protocol"]["full_ours_other_targets"] = {
+            "psnr": float(f3.psnr.mean()), "psnr_frozen": float(D[("full", "ours")].psnr.mean()),
+            "diff_unc": paired_ci(d3, T), "p_unc": signflip(d3, T),
+            "rois_full_beats_unc": roi_wins(f3.psnr.values, c3.psnr.values, T)}
 # the same for UnCRtainTS-L2 under the UnCRtainTS protocol (the run first committed in a8dd581)
 L3 = R / "uncrtaints_multitemporalL2" / "uncrtaints" / "test_metrics_other_node.csv"
 if L3.exists():

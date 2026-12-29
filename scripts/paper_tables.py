@@ -16,9 +16,10 @@ fraction) come from scripts/protocol_manifest.py.
 
 Statistics: patches within a test ROI are strongly correlated, so the unit of
 resampling is the ROI.  Interval and test concern the same statistic, the
-patch-weighted mean paired difference: 95% percentile intervals of a bootstrap
-over the 13 test ROIs, and exact two-sided sign-flip p-values that flip the
-sign of whole ROIs.  ROI win counts include only ROIs with at least MIN_ROI_N
+patch-weighted mean paired difference: exact two-sided sign-flip p-values that
+flip the sign of whole ROIs, and 95% intervals obtained by inverting that test
+(the shifts it does not reject at 5%), so an interval excludes 0 exactly when
+p < 0.05.  ROI win counts include only ROIs with at least MIN_ROI_N
 patches in the subset.
 """
 
@@ -35,7 +36,6 @@ ROOT = Path(__file__).resolve().parent.parent
 R = ROOT / "results"
 OUT = ROOT / "paper"
 METRICS = ["psnr", "ssim", "sam", "lpips"]
-N_BOOT = 10000
 GAP_SPLIT = 60          # days: "near" vs "far" targets
 MIN_ROI_N = 20          # ROI win counts: ROIs with at least this many patches in the subset
 # Parameter counts in millions: floating-point tensors of each checkpoint's model
@@ -85,22 +85,49 @@ def tiles(d: pd.DataFrame) -> np.ndarray:
     return d.patch_id.str.split("/").str[:3].str.join("/").values
 
 
-def boot(diff: np.ndarray, tile: np.ndarray) -> tuple[float, float, float]:
-    """Mean paired difference and its 95% ROI-bootstrap interval (NaNs dropped)."""
+def paired_ci(diff: np.ndarray, tile: np.ndarray, grid: int = 4001) -> tuple[float, float, float]:
+    """Mean paired difference and its 95% interval from inverting the ROI sign-flip test:
+    the shifts d for which the test of mean(diff - d) gives p >= 0.05 (NaNs dropped)."""
     ok = np.isfinite(diff)
     diff, tile = diff[ok], tile[ok]
     ut = np.unique(tile)
     sums = np.array([diff[tile == t].sum() for t in ut])
     cnts = np.array([(tile == t).sum() for t in ut])
-    # same resampled ROI sets for every comparison, independent of call order
-    idx = np.random.default_rng(0).integers(0, len(ut), size=(N_BOOT, len(ut)))
-    bs = sums[idx].sum(1) / cnts[idx].sum(1)
-    return float(diff.mean()), float(np.percentile(bs, 2.5)), float(np.percentile(bs, 97.5))
+    signs = SIGNS[len(ut)]
+    if 2 / len(signs) >= 0.05:            # too few ROIs for the test ever to reject
+        return float(diff.mean()), -np.inf, np.inf
+
+    def p(d):
+        s = sums[None, :] - np.atleast_1d(d)[:, None] * cnts[None, :]       # (G, R)
+        return (np.abs(s @ signs.T) >= np.abs(s.sum(1))[:, None] - 1e-9).mean(1)
+
+    m = sums / cnts                       # outside [min, max] of the ROI means every sign agrees
+    ds = np.linspace(m.min(), m.max(), grid)
+    keep = np.flatnonzero(np.concatenate([p(ds[i:i + 200]) for i in range(0, grid, 200)]) >= 0.05)
+
+    def edge(out, inside):                # bisection between a rejected and an accepted shift
+        for _ in range(40):
+            mid = (out + inside) / 2
+            out, inside = (out, mid) if p(mid)[0] >= 0.05 else (mid, inside)
+        return inside
+    a, b = keep[0], keep[-1]
+    lo = edge(ds[a - 1], ds[a]) if a > 0 else ds[a]
+    hi = edge(ds[b + 1], ds[b]) if b < grid - 1 else ds[b]
+    return float(diff.mean()), float(lo), float(hi)
+
+
+class _Signs(dict):
+    def __missing__(self, r):
+        self[r] = np.array(list(itertools.product((1, -1), repeat=r)), dtype=float)
+        return self[r]
+
+
+SIGNS = _Signs()
 
 
 def signflip(diff: np.ndarray, tile: np.ndarray) -> float:
     """Exact two-sided sign-flip p-value for the patch-weighted mean difference,
-    flipping the sign of whole ROIs (the statistic that boot() resamples)."""
+    flipping the sign of whole ROIs (the statistic that paired_ci() resamples)."""
     ok = np.isfinite(diff)
     diff, tile = diff[ok], tile[ok]
     ut = np.unique(tile)
@@ -292,28 +319,28 @@ others = {"unc": U, "utae": D[("utae", "ours")], "v1": V} | {n: D[(n, "ours")] f
 for name, o in others.items():
     for k in COLS:
         dk = F[k].values - o[k].values
-        num[f"diff_full_{name}_{k}"] = boot(dk, T)
+        num[f"diff_full_{name}_{k}"] = paired_ci(dk, T)
         num[f"p_full_{name}_{k}"] = signflip(dk, T)
         num[f"rois_full_beats_{name}_{k}"] = roi_wins(F[k].values, o[k].values, T, lower_better=k in ("sam", "lpips", "rmse"))
     num[f"win_full_{name}_psnr"] = float((F.psnr > o.psnr).mean())
 num["win_full_unc_lpips"] = float((F.lpips < U.lpips).mean())
-num["diff_full_unc_psnr_uprot"] = boot(D[("full", "uncrtaints")].psnr.values - UU.psnr.values, T)
-num["diff_v1_unc_psnr"] = boot(V.psnr.values - U.psnr.values, T)
-num["diff_paste_full_psnr"] = boot(P.psnr.values - F.psnr.values, T)
-num["diff_paste_unc_psnr"] = boot(P.psnr.values - U.psnr.values, T)
+num["diff_full_unc_psnr_uprot"] = paired_ci(D[("full", "uncrtaints")].psnr.values - UU.psnr.values, T)
+num["diff_v1_unc_psnr"] = paired_ci(V.psnr.values - U.psnr.values, T)
+num["diff_paste_full_psnr"] = paired_ci(P.psnr.values - F.psnr.values, T)
+num["diff_paste_unc_psnr"] = paired_ci(P.psnr.values - U.psnr.values, T)
 num["p_paste_unc_psnr"] = signflip(P.psnr.values - U.psnr.values, T)
 # near / far targets
 for name, o in [("unc", U), ("v1", V), ("utae", D[("utae", "ours")])]:
     for tag, m in (("near", ~FAR), ("far", FAR)):
-        num[f"diff_full_{name}_psnr_{tag}"] = boot((F.psnr.values - o.psnr.values)[m], T[m])
-        num[f"diff_full_{name}_psnr_cloud_{tag}"] = boot((F.psnr_cloud.values - o.psnr_cloud.values)[m], T[m])
-        num[f"diff_full_{name}_psnr_obs_{tag}"] = boot((F.psnr_obs.values - o.psnr_obs.values)[m], T[m])
+        num[f"diff_full_{name}_psnr_{tag}"] = paired_ci((F.psnr.values - o.psnr.values)[m], T[m])
+        num[f"diff_full_{name}_psnr_cloud_{tag}"] = paired_ci((F.psnr_cloud.values - o.psnr_cloud.values)[m], T[m])
+        num[f"diff_full_{name}_psnr_obs_{tag}"] = paired_ci((F.psnr_obs.values - o.psnr_obs.values)[m], T[m])
         for k in ("psnr", "psnr_cloud", "psnr_obs"):   # the sign-flip test and ROI wins for every split
             dd = (F[k].values - o[k].values)[m]
             num[f"p_full_{name}_{k}_{tag}"] = signflip(dd, T[m])
             num[f"rois_full_beats_{name}_{k}_{tag}"] = roi_wins(F[k].values[m], o[k].values[m], T[m])
 for tag, m in (("near", ~FAR), ("far", FAR)):
-    num[f"diff_paste_unc_psnr_{tag}"] = boot((P.psnr.values - U.psnr.values)[m], T[m])
+    num[f"diff_paste_unc_psnr_{tag}"] = paired_ci((P.psnr.values - U.psnr.values)[m], T[m])
     num[f"n_{tag}"] = int(m.sum())
     num[f"rois_{tag}"] = int(len(eligible(T[m])))
 # sensitivity of the comparison with UnCRtainTS to single ROIs
@@ -322,10 +349,10 @@ loo = {t: float(dfu[T != t].mean()) for t in np.unique(T)}
 num["loo_full_unc_psnr"] = loo
 num["loo_full_unc_psnr_range"] = (min(loo.values()), max(loo.values()))
 num["median_roi_diff_full_unc_psnr"] = float(np.median([dfu[T == t].mean() for t in np.unique(T)]))
-num["diff_full_unc_psnr_clean"] = boot(dfu[CLEAN], T[CLEAN])
+num["diff_full_unc_psnr_clean"] = paired_ci(dfu[CLEAN], T[CLEAN])
 loo_far = {t: float(dfu[FAR & (T != t)].mean()) for t in np.unique(T[FAR])}
 num["loo_full_unc_psnr_far_range"] = (min(loo_far.values()), max(loo_far.values()))
-num["diff_v1_unc_psnr_far"] = boot((V.psnr.values - U.psnr.values)[FAR], T[FAR])
+num["diff_v1_unc_psnr_far"] = paired_ci((V.psnr.values - U.psnr.values)[FAR], T[FAR])
 num["p_v1_unc_psnr_far"] = signflip((V.psnr.values - U.psnr.values)[FAR], T[FAR])
 num["diff_full_unc_psnr_dup"] = float(dfu[~CLEAN].mean())
 # snow on clear input pixels
@@ -338,10 +365,10 @@ if SNOWDF is not None:
                    for k, d in [("full", F), ("v1", V), ("unc", U), ("utae", D[("utae", "ours")])]
                    + [(n, D[(n, "ours")]) for n in TRIVIAL]}}
     for tag, m in (("snow", SNOW), ("nosnow", ~SNOW), ("nosnow_far", ~SNOW & FAR), ("nosnow_near", ~SNOW & ~FAR)):
-        sn[f"full_unc_{tag}"] = boot(dfu[m], T[m])
+        sn[f"full_unc_{tag}"] = paired_ci(dfu[m], T[m])
         sn[f"p_full_unc_{tag}"] = signflip(dfu[m], T[m])
         sn[f"rois_full_unc_{tag}"] = [roi_wins(F.psnr.values[m], U.psnr.values[m], T[m]), int(len(eligible(T[m])))]
-    sn["full_v1_nosnow"] = boot(dfv[~SNOW], T[~SNOW])
+    sn["full_v1_nosnow"] = paired_ci(dfv[~SNOW], T[~SNOW])
     sn["rois_full_v1_nosnow"] = roi_wins(F.psnr.values[~SNOW], V.psnr.values[~SNOW], T[~SNOW])
     sn["v1_unc_snow"] = float(dvu[SNOW].mean())
     e20 = (T == "europa/ROIs1970/20")
@@ -363,15 +390,15 @@ if SNOWDF is not None:
 TCLOUD = MO.target_coverage.values > 0.01           # targets with more than 1% masked cloud
 num["target_cloudy"] = {"n": int(TCLOUD.sum())}
 for name, o in (("unc", U), ("v1", V)):
-    num["target_cloudy"][f"diff_full_{name}_excl"] = boot((F.psnr.values - o.psnr.values)[~TCLOUD], T[~TCLOUD])
-    num["target_cloudy"][f"diff_full_{name}_far_excl"] = boot((F.psnr.values - o.psnr.values)[~TCLOUD & FAR],
+    num["target_cloudy"][f"diff_full_{name}_excl"] = paired_ci((F.psnr.values - o.psnr.values)[~TCLOUD], T[~TCLOUD])
+    num["target_cloudy"][f"diff_full_{name}_far_excl"] = paired_ci((F.psnr.values - o.psnr.values)[~TCLOUD & FAR],
                                                               T[~TCLOUD & FAR])
 # the two Marmara ROIs (about 90 km apart) as one cluster
 MARMARA = ("asiaWest/ROIs1868/100", "europa/ROIs2017/108")
 TM = np.where(np.isin(T, MARMARA), "marmara", T)
 num["marmara_pooled"] = {
-    "diff_full_unc_psnr_far": boot(dfu[FAR], TM[FAR]), "p_full_unc_psnr_far": signflip(dfu[FAR], TM[FAR]),
-    "diff_full_unc_psnr_cloud_far": boot((F.psnr_cloud.values - U.psnr_cloud.values)[FAR], TM[FAR]),
+    "diff_full_unc_psnr_far": paired_ci(dfu[FAR], TM[FAR]), "p_full_unc_psnr_far": signflip(dfu[FAR], TM[FAR]),
+    "diff_full_unc_psnr_cloud_far": paired_ci((F.psnr_cloud.values - U.psnr_cloud.values)[FAR], TM[FAR]),
     "p_full_unc_psnr_cloud_far": signflip((F.psnr_cloud.values - U.psnr_cloud.values)[FAR], TM[FAR]),
 }
 # the frozen targets against the sampler's documented rule (earliest of the tied least-cloudy dates)
@@ -385,9 +412,9 @@ for name, o in (("unc", U), ("v1", V)):
         for k in ("psnr_cloud", "psnr_obs"):
             dd = (F[k].values - o[k].values)[m]
             num["grid"][f"{name}_{k}_{tag}"] = {
-                "diff": boot(dd, T[m]), "p": signflip(dd, T[m]),
+                "diff": paired_ci(dd, T[m]), "p": signflip(dd, T[m]),
                 "rois": [roi_wins(F[k].values[m], o[k].values[m], T[m]), int(len(eligible(T[m][np.isfinite(dd)])))]}
-num["grid"]["v1_unc_psnr_far"] = {"diff": boot((V.psnr.values - U.psnr.values)[FAR], T[FAR]),
+num["grid"]["v1_unc_psnr_far"] = {"diff": paired_ci((V.psnr.values - U.psnr.values)[FAR], T[FAR]),
                                   "p": signflip((V.psnr.values - U.psnr.values)[FAR], T[FAR]),
                                   "rois": [roi_wins(V.psnr.values[FAR], U.psnr.values[FAR], T[FAR]),
                                            int(len(eligible(T[FAR])))]}
@@ -396,7 +423,7 @@ num["grid"]["v1_unc_psnr_far"] = {"diff": boot((V.psnr.values - U.psnr.values)[F
 if ("nearest_clear", "ours") in D:
     NCd, Fd, FO = D[("nearest_clear", "ours")], D[("full", "ours")], NEVER == 0
     num["nearest_vs_full"] = {
-        "diff": boot(NCd.psnr.values - Fd.psnr.values, T), "p": signflip(NCd.psnr.values - Fd.psnr.values, T),
+        "diff": paired_ci(NCd.psnr.values - Fd.psnr.values, T), "p": signflip(NCd.psnr.values - Fd.psnr.values, T),
         "rois_nearest_ahead": roi_wins(NCd.psnr.values, Fd.psnr.values, T), "rois": int(len(eligible(T))),
         "fully_observed_n": int(FO.sum()), "nearest_psnr_fully_observed": float(NCd.psnr.values[FO].mean()),
         "full_psnr_fully_observed": float(Fd.psnr.values[FO].mean())}
@@ -419,9 +446,9 @@ lines, num["table_diffs"] = [], []
 for lab, k, m in SUBSETS:
     dd, dv = (F[k].values - U[k].values)[m], (V[k].values - U[k].values)[m]
     ok = np.isfinite(dd)
-    r = {"subset": lab, "metric": k, "n": int(ok.sum()), "diff": boot(dd, T[m]), "p": signflip(dd, T[m]),
+    r = {"subset": lab, "metric": k, "n": int(ok.sum()), "diff": paired_ci(dd, T[m]), "p": signflip(dd, T[m]),
          "rois": [roi_wins(F[k].values[m], U[k].values[m], T[m]), int(len(eligible(T[m][ok])))],
-         "v1_diff": boot(dv, T[m]), "v1_p": signflip(dv, T[m])}
+         "v1_diff": paired_ci(dv, T[m]), "v1_p": signflip(dv, T[m])}
     num["table_diffs"].append(r)
     n = f"{r['n']:,}".replace(",", "{,}")
     lines.append(f"{lab} & {n} & {ci(*r['diff'])} & {r['rois'][0]}/{r['rois'][1]} & {pfmt(r['p'])} & "
@@ -441,12 +468,12 @@ if (PR / "none" / "test_metrics_nfe3.csv").exists():
         q = pd.read_csv(f)
         assert (q.patch_id.values == ref).all()
         d, dc = q.psnr.values - p0.psnr.values, q.psnr_cloud.values - p0.psnr_cloud.values
-        r = {"psnr": float(q.psnr.mean()), "diff": boot(d, T), "p": signflip(d, T),
-             "rois_worse": roi_wins(p0.psnr.values, q.psnr.values, T), "diff_never_px": boot(dc, T),
+        r = {"psnr": float(q.psnr.mean()), "diff": paired_ci(d, T), "p": signflip(d, T),
+             "rois_worse": roi_wins(p0.psnr.values, q.psnr.values, T), "diff_never_px": paired_ci(dc, T),
              "p_never_px": signflip(dc, T), "rois_worse_never_px": roi_wins(p0.psnr_cloud.values, q.psnr_cloud.values, T),
              "diff_sam": float((q.sam - p0.sam).mean()), "diff_ssim": float((q.ssim_ref - p0.ssim_ref).mean())}
         for tag, m in (("far", FAR), ("near", ~FAR), ("never_gt90", NEVER > 0.9), ("fully_observed", NEVER == 0)):
-            r[f"diff_{tag}"] = boot(d[m], T[m])
+            r[f"diff_{tag}"] = paired_ci(d[m], T[m])
             r[f"p_{tag}"] = signflip(d[m], T[m])
         num["probe"][name] = r
 AT = R / "attention_a08_s42" / "attention_stats.csv"
@@ -506,7 +533,7 @@ for label, e, against in abl:
         delta = "--"
     else:
         o = prev if against == "prev" else against
-        m, lo, hi = boot(d.psnr.values - A[o].psnr.values, T)
+        m, lo, hi = paired_ci(d.psnr.values - A[o].psnr.values, T)
         delta = ci(m, lo, hi)
         num[f"abl_delta_{e}"] = (m, lo, hi)
         num[f"abl_p_{e}"] = signflip(d.psnr.values - A[o].psnr.values, T)
@@ -518,8 +545,14 @@ for label, e, against in abl:
         prev = e
 att, cat = A["ts_temporal_a08_official"].psnr.values, A["ts_temporal_concat_official_final"].psnr.values
 for tag, m in (("near", ~FAR), ("far", FAR)):
-    num[f"abl_attn_vs_concat_{tag}"] = boot((att - cat)[m], T[m])
-num["abl_attn_vs_v1"] = boot(att - A["ts_v1_official"].psnr.values, T)
+    num[f"abl_attn_vs_concat_{tag}"] = paired_ci((att - cat)[m], T[m])
+    num[f"abl_attn_vs_concat_{tag}_p"] = signflip((att - cat)[m], T[m])
+    # the same comparison with two attention models taken at epoch 100 (no-DOY row, seed-1 network)
+    for rep_name, run in (("nodoy", "ts_temporal_nodoy_official_final"), ("s1", "ts_temporal_a08_official_s1_final")):
+        d100 = ours(run).psnr.values - cat
+        num[f"abl_e100_{rep_name}_vs_concat_{tag}"] = paired_ci(d100[m], T[m])
+        num[f"abl_e100_{rep_name}_vs_concat_{tag}_p"] = signflip(d100[m], T[m])
+num["abl_attn_vs_v1"] = paired_ci(att - A["ts_v1_official"].psnr.values, T)
 (OUT / "tables" / "ablation.tex").write_text("\n".join(lines) + "\n")
 
 # ---------------------------------------------------------------- checkpoint rule and loss replicate
@@ -532,12 +565,16 @@ num["ckpt"] = {
     "v1_s1_ep100_psnr": float(seeds[("v1", "ours")][1].psnr.mean()),
     "full_s42_psnr": float(seeds[("full", "ours")][0].psnr.mean()),
     "v1_s42_psnr": float(seeds[("v1", "ours")][0].psnr.mean()),
-    "gain_s42": boot(seeds[("full", "ours")][0].psnr.values - seeds[("v1", "ours")][0].psnr.values, T),
-    "gain_s1": boot(seeds[("full", "ours")][1].psnr.values - seeds[("v1", "ours")][1].psnr.values, T),
-    "bestval_gain": boot(bvd["full"].psnr.values - bvd["v1"].psnr.values, T),
+    "gain_s42": paired_ci(seeds[("full", "ours")][0].psnr.values - seeds[("v1", "ours")][0].psnr.values, T),
+    "gain_s1": paired_ci(seeds[("full", "ours")][1].psnr.values - seeds[("v1", "ours")][1].psnr.values, T),
+    "bestval_gain": paired_ci(bvd["full"].psnr.values - bvd["v1"].psnr.values, T),
+    "bestval_rois": roi_wins(bvd["full"].psnr.values, bvd["v1"].psnr.values, T),
+    "s1_bestval_gain": paired_ci(ours("ts_temporal_a08_official_s1").psnr.values - ours("ts_v1_official_s1").psnr.values, T),
+    "s1_bestval_p": signflip(ours("ts_temporal_a08_official_s1").psnr.values - ours("ts_v1_official_s1").psnr.values, T),
+    "s1_bestval_rois": roi_wins(ours("ts_temporal_a08_official_s1").psnr.values, ours("ts_v1_official_s1").psnr.values, T),
     "bestval_full_psnr": float(bvd["full"].psnr.mean()),
-    "bestval_diff_full_unc": boot(bvd["full"].psnr.values - U.psnr.values, T),
-    "alpha05_gain": boot(ours("ts_temporal_official").psnr.values - ours("ts_v1_official").psnr.values, T),
+    "bestval_diff_full_unc": paired_ci(bvd["full"].psnr.values - U.psnr.values, T),
+    "alpha05_gain": paired_ci(ours("ts_temporal_official").psnr.values - ours("ts_v1_official").psnr.values, T),
     "alpha05_psnr": float(ours("ts_temporal_official").psnr.mean()),
 }
 # effect of the duplicated tiles on our own first (legacy-split) runs, same configuration otherwise
@@ -591,7 +628,7 @@ for lo, hi, lab in gbins:
          "never": float(NEVER[m].mean())}
     for key, _, d in SER + [(n, "", D[(n, "ours")]) for n in TRIVIAL]:
         r[f"{key}_psnr"] = float(d.psnr.values[m].mean())
-    r["diff_full_unc"] = boot((F.psnr.values - U.psnr.values)[m], T[m])
+    r["diff_full_unc"] = paired_ci((F.psnr.values - U.psnr.values)[m], T[m])
     r["p_full_unc"] = signflip((F.psnr.values - U.psnr.values)[m], T[m])
     r["rois_full_beats_unc"] = roi_wins(F.psnr.values[m], U.psnr.values[m], T[m])
     gap_rows.append(r)
@@ -605,9 +642,9 @@ for lo, hi, lab in nbins:
          "far": float(FAR[m].mean())}
     for key, _, d in SER:
         r[f"{key}_psnr"] = float(d.psnr.values[m].mean())
-    r["diff_full_unc"] = boot((F.psnr.values - U.psnr.values)[m], T[m])
-    r["diff_paste_unc"] = boot((P.psnr.values - U.psnr.values)[m], T[m])
-    r["diff_v1_unc"] = boot((V.psnr.values - U.psnr.values)[m], T[m])
+    r["diff_full_unc"] = paired_ci((F.psnr.values - U.psnr.values)[m], T[m])
+    r["diff_paste_unc"] = paired_ci((P.psnr.values - U.psnr.values)[m], T[m])
+    r["diff_v1_unc"] = paired_ci((V.psnr.values - U.psnr.values)[m], T[m])
     r["p_full_unc"] = signflip((F.psnr.values - U.psnr.values)[m], T[m])
     r["rois_full_beats_unc"] = roi_wins(F.psnr.values[m], U.psnr.values[m], T[m])
     never_rows.append(r)

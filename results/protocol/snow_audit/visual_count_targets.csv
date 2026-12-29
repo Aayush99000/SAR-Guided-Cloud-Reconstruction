@@ -1,0 +1,25 @@
+cell,patch,roi,date,flagged,visual,note
+0,asiaEast/ROIs1868/119/p32,asiaEast/ROIs1868/119,2018-01-05,0.063,ice_on_water,frozen wetland pond
+1,asiaEast/ROIs1868/119/p54,asiaEast/ROIs1868/119,2018-02-04,0.144,ice_on_water,
+2,asiaEast/ROIs1868/119/p58,asiaEast/ROIs1868/119,2018-02-04,0.071,ice_on_water,
+3,asiaEast/ROIs1868/119/p78,asiaEast/ROIs1868/119,2018-06-14,0.064,unclear,"dark ponds, flag on edges only"
+4,asiaEast/ROIs1868/119/p91,asiaEast/ROIs1868/119,2018-02-04,0.381,ice_on_water,
+5,asiaEast/ROIs1868/119/p111,asiaEast/ROIs1868/119,2018-02-04,0.171,ice_on_water,
+6,asiaEast/ROIs1868/119/p112,asiaEast/ROIs1868/119,2018-02-04,0.196,ice_on_water,
+7,asiaEast/ROIs1868/119/p114,asiaEast/ROIs1868/119,2018-02-04,0.185,ice_on_water,
+8,asiaEast/ROIs1868/119/p116,asiaEast/ROIs1868/119,2018-02-04,0.153,ice_on_water,
+9,asiaEast/ROIs1868/119/p131,asiaEast/ROIs1868/119,2018-02-04,0.219,ice_on_water,frozen lake
+10,asiaEast/ROIs1868/119/p134,asiaEast/ROIs1868/119,2018-02-04,0.184,ice_on_water,
+11,asiaEast/ROIs1868/119/p139,asiaEast/ROIs1868/119,2018-02-04,0.114,ice_on_water,
+12,asiaEast/ROIs1868/119/p156,asiaEast/ROIs1868/119,2018-02-04,0.412,ice_on_water,frozen lake
+13,asiaEast/ROIs1868/119/p157,asiaEast/ROIs1868/119,2018-02-04,0.578,ice_on_water,frozen lake
+14,asiaEast/ROIs1868/119/p175,asiaEast/ROIs1868/119,2018-02-04,0.242,ice_on_water,
+15,asiaEast/ROIs1868/119/p234,asiaEast/ROIs1868/119,2018-02-04,0.155,ice_on_water,
+16,asiaEast/ROIs1868/119/p285,asiaEast/ROIs1868/119,2018-02-04,0.056,ice_on_water,
+17,asiaWest/ROIs1868/100/p299,asiaWest/ROIs1868/100,2018-12-21,0.967,snow_on_land,"forest snow, December"
+18,europa/ROIs1970/20/p275,europa/ROIs1970/20,2018-01-30,0.371,snow_on_land,
+19,europa/ROIs2017/103/p180,europa/ROIs2017/103,2018-02-25,0.062,snow_on_land,
+20,europa/ROIs2017/103/p329,europa/ROIs2017/103,2018-02-25,0.762,snow_on_land,
+21,europa/ROIs2017/103/p343,europa/ROIs2017/103,2018-02-25,0.784,snow_on_land,
+22,europa/ROIs2017/63/p312,europa/ROIs2017/63,2018-04-01,0.3,snow_on_land,"mountain snow, April"
+23,europa/ROIs2017/63/p313,europa/ROIs2017/63,2018-04-01,0.244,snow_on_land,"mountain snow, April"

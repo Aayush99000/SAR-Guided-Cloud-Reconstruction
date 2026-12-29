@@ -1,24 +1,25 @@
 \section{Discussion and limitations}
 \label{sec:limits}
 
-In operational use, pixels that a nearly simultaneous input shows clear should be passed through rather than re-predicted, because there the temporal network is worse than UnCRtainTS and the nearest-clear-pixel baseline (\cref{sec:when}).
+In operational use, pixels that a nearly simultaneous input shows clear are better copied from that input.
+On them, the temporal network scores lower than UnCRtainTS and the nearest-clear-pixel baseline (\cref{sec:when}).
 The network also gives no confidence measure, unlike UnCRtainTS, and removes snow whether or not the target date was snowy, which rules it out for snow monitoring.
 
 \paragraph{Limitations.}
-Our networks read four bands while the baselines read thirteen, and we do not reconstruct the 20\,m and 60\,m bands.
+Our networks read and reconstruct the four 10\,m bands, and the baselines read all thirteen.
 Without short-wave infrared bands, our networks cannot tell snow from cloud spectrally and rely on masks computed from all 13 bands, which themselves confuse snow and cloud.
-The never-observed set depends on these masks too: half of all test input dates are masked completely, and of 64 sampled at random, 59 show cloud or haze that hides the ground and five show the surface through haze.
-The day-of-year conditioning ignores latitude, so the same date can mean different seasons, and targets are not guaranteed to be free of cloud or shadow.
+The never-observed set depends on these masks too: half of the test input dates are masked completely, and of 64 such dates sampled at random, 59 show cloud or haze that hides the ground and 5 show the surface through haze.
+The day-of-year conditioning ignores latitude, so the same date can mean different seasons.
+Targets may also contain residual cloud or shadow (\cref{sec:protocol}).
 On top-of-atmosphere reflectance, predicting another season also means predicting its illumination.
-The comparison with UnCRtainTS is not controlled (\cref{sec:setup}), and a baseline retrained under our sampler with the same inputs is needed to separate architecture from information.
-Our probes show that the network relies on SAR, not that SAR is needed, since we did not train without it.
-We have not compared the bridge of \cref{eq:bridge} with a network trained only for its single step, trained more than two seeds, applied one checkpoint rule to all models, measured inference time, or tested other benchmarks and sequence lengths.
+Like UnCRtainTS, we use no SAR from the target date, so far targets require seasonal prediction from January--February data, although an operational system would usually have a Sentinel-1 pass within days of the target.
+The comparison with UnCRtainTS is uncontrolled (\cref{sec:setup}), and a baseline retrained under our sampler with the same inputs is needed to separate architecture from information.
+Our evidence rests on two seeds, mixed checkpoint rules, one benchmark and $T{=}3$, and still lacks inference times and networks trained without SAR or with direct regression instead of the bridge of \cref{eq:bridge}.
 \TODO{Retrain UnCRtainTS on 4 bands under our protocol, with and without the target date.}
 
 \section{Conclusion}
 \label{sec:conclusion}
-The standard sampling of SEN12MS-CR-TS can give a model its own target as input, depends on the processor, and averages short-range gap filling, seasonal prediction and snow removal into a single score.
-Separating these regimes changes what a comparison shows.
-Giving a SAR--optical network the individual dates helps on every test ROI.
-Against UnCRtainTS, however, the overall difference is not significant and hides a lead on distant targets and on one snowy ROI, and weaker results where a clear input is close in time.
+The standard sampling of SEN12MS-CR-TS can leak the target into the inputs and selects different targets on different processors, and its single score mixes gap filling from nearly simultaneous dates with seasonal prediction and snow removal.
+Giving a SAR--optical network the individual dates raises PSNR by 1.0 to 1.8\dB, depending on the checkpoint rule.
+Compared with UnCRtainTS, the temporal network is better on distant targets and on one snowy ROI and tends to be worse where a clear input is close in time, and the overall score averages these differences away.
 We recommend that evaluations on this benchmark exclude the target from the inputs, report results by temporal gap and snow, and resample ROIs rather than patches, and that papers share their exact test dates and state the bands used.

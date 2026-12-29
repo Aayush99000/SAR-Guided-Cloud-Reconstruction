@@ -1,53 +1,33 @@
-\begin{table*}[t]
-  \centering
-  \footnotesize
-  \setlength{\tabcolsep}{3.6pt}
-  \begin{tabular}{@{}lccccccccccc@{}}
-    \toprule
-    & & & & \multicolumn{7}{c}{our protocol (target not among the inputs)} & orig.\ sampling \\
-    \cmidrule(lr){5-11}\cmidrule(l){12-12}
-    & & & & \multicolumn{3}{c}{PSNR$\uparrow$} & & & & & \\
-    \cmidrule(lr){5-7}
-    Method & Params & Mask & Date & all & never obs. & observed & RMSE$\downarrow$ & SSIM$\uparrow$ & SAM$\downarrow$ & LPIPS$\downarrow$ & PSNR$\uparrow$ \\
-    \midrule
-    \tableinput{tables/main.tex}
-    \bottomrule
-  \end{tabular}
-  \caption{\textbf{Comparison on SEN12MS-CR-TS} (B2, B3, B4, B8; $T{=}3$; 3{,}716 test patches).
-  \emph{Mask}: cloud masks used, to build the composite or as input. \emph{Date}: target date used. \emph{Never obs.}: pixels cloudy in all inputs.
-  Our rows average two seeds, whose PSNRs differ by 0.08 and 0.28\dB (seed 42 at its best-validation epoch).
-  Bold: best under our protocol. \emph{Orig.\ sampling}: the target can be an input, and $\infty$ marks exact copies.}
-  \label{tab:main}
-\end{table*}
-
 \section{Experimental setup}
 \label{sec:setup}
 
 \paragraph{Training data.}
 For training, the target is drawn uniformly from the dates with less than 0.1\% cloud, or is the least cloudy date if none qualifies.
 The inputs are three random other dates with 10 to 100\% cloud (any other dates if fewer than three qualify), kept in time order, so nearly clear inputs are rare in training.
-Patches are randomly rotated and flipped, and the duplicated test ROIs (\cref{sec:protocol}) are not used.
+Patches are randomly rotated and flipped, and the duplicated test ROIs (\cref{sec:protocol}) are excluded.
 
 \paragraph{Baselines.}
 Three baselines need no training: the least cloudy input, the composite $x_1$ from which our bridge starts, and a nearest-clear-pixel baseline that follows best-available-pixel compositing.
-In the last, each pixel comes from the clear input closest in time to the target.
+This baseline takes each pixel from the clear input closest in time to the target.
 Pixels clear in no input take the median of the filled pixels, and a patch with no clear pixel copies its least cloudy input.
 We also run the released weights of UnCRtainTS~\cite{ebel2023uncrtaints} (single model, diagonal covariance), UnCRtainTS-$L_2$ (trained with an $L_2$ loss) and U-TAE~\cite{garnot2021utae}, all for $T{=}3$, through the authors' code on the same samples.
 These read all 13 Sentinel-2 bands and are scored on B2, B3, B4 and B8 with our metric code.
-They differ from our networks in ways that only retraining could remove (\cref{tab:main}): they were trained with a sampler in which the target can be an input, receive neither cloud masks nor the target date, use no perceptual loss, and have 100 to 220 times fewer parameters.
+Only retraining could remove their other differences from our networks.
+They were trained on the acquisitions adjacent to the target (\cref{sec:protocol}), use no perceptual loss and have 100 to 225 times fewer parameters, and \cref{tab:main} lists which models use cloud masks and the target date.
 
 \paragraph{Metrics.}
-All metrics are computed per patch on top-of-atmosphere reflectance clipped to $[0,1]$, and then averaged over patches.
+Metrics are computed per patch on top-of-atmosphere reflectance clipped to $[0,1]$, and then averaged over patches.
 PSNR (data range 1), RMSE, SSIM~\cite{wang2004ssim} (scikit-image, Gaussian window with $\sigma{=}1.5$) and spectral angle (SAM, in degrees)~\cite{kruse1993sam} use the four bands.
 LPIPS~\cite{zhang2018lpips} uses AlexNet on B4, B3 and B2 as red, green and blue, with reflectance mapped linearly from $[0,1]$ to $[-1,1]$.
-We split PSNR into pixels cloudy in every input (the mask $M$, \emph{never observed}) and the remaining pixels (\emph{observed}), each averaged over the patches where the set is not empty.
+We split PSNR into pixels cloudy in every input (the mask $M$, \emph{never observed}) and the remaining pixels (\emph{observed}), each averaged over the patches that contain it.
 
 \paragraph{Statistics.}
-Patches within an ROI are correlated, so all uncertainty estimates resample whole ROIs.
-For each paired difference of patch-weighted means, we report a 95\% interval from 10{,}000 bootstrap resamples of the 13 test ROIs~\cite{efron1993bootstrap}, written as $\Delta$\ci{\text{low}}{\text{high}}.
-We also report an exact two-sided sign-flip $p$-value that flips the sign of whole ROIs, and the number of ROIs on which a method is ahead, among ROIs with at least 20 patches in the subset.
-With only 13 clusters, percentile intervals can be too narrow, so we judge significance by the sign-flip test.
-The analyses by temporal gap, unobserved area and snow are exploratory and not corrected for multiplicity.
+Patches within an ROI are correlated, so inference treats whole ROIs as units.
+For each paired difference of patch-weighted means, we report the $p$-value of an exact two-sided sign-flip test over ROIs, and a 95\% interval, written as $\Delta$\ci{\text{low}}{\text{high}}, that holds the shifts of the difference this test does not reject~\cite{ernst2004permutation}.
+The interval therefore excludes zero exactly when $p{<}0.05$.
+We also count the ROIs on which a method is ahead, among ROIs with at least 20 patches in the subset.
+These estimates treat the trained networks as fixed and ignore seed variation.
+The analyses by temporal gap, never-observed area and snow are exploratory and not corrected for multiplicity.
 
 \paragraph{Implementation.}
 We train with AdamW~\cite{loshchilov2019adamw} (learning rate $5{\times}10^{-5}$, weight decay 0.01, 1{,}000 warm-up steps, cosine decay over 100 epochs) at an effective batch size of 8 on one V100 GPU in FP32, with gradient clipping at 1 and dropout 0.1.
@@ -57,9 +37,8 @@ Training for 100 epochs takes about nine days.
 \paragraph{Seeds and checkpoints.}
 Both networks are trained with seeds 42 and 1, and we report their mean, using epoch 100 for seed 1.
 For seed 42, only the best-validation checkpoints of the temporal and composite networks are available (epochs 60 and 94), and we report those.
-Validation PSNR is a poor model-selection criterion here, because 69\% of composite pixels in validation but only 24\% in test come from a date within 30 days of the target, which rewards copying.
-For seed 1, validation PSNR peaked at epoch 10 for the temporal network and at epoch 44 for the composite network, which score 27.94 and 27.72\dB on test.
+Validation PSNR is a poor model-selection criterion here, because validation rewards copying (\cref{sec:protocol}).
+For seed 1, validation PSNR peaked at epoch 10 (temporal network) and 44 (composite network), which score 27.94 and 27.72\dB on test.
 We therefore report the last epoch, a rule we adopted after observing this on the test set.
-Both networks use the loss weight $\beta{=}0.8$, so that the pair differs only in architecture and inputs.
-Trained with $\beta{=}0.5$ (seed 42), the temporal network still gains 1.71\dB\ci{1.12}{2.30} over the composite network ($\beta{=}0.8$).
+Both networks use $\beta{=}0.8$, and with $\beta{=}0.5$ (seed 42) the temporal network still gains 1.71\dB\ci{1.01}{2.39} over the composite network.
 \TODO{Retrain seed 42 to epoch 100 and report epoch 100 for every row; measure inference time and FLOPs per patch.}

@@ -34,7 +34,7 @@
 % the composite is built from all three dates: a bracket over the inputs feeds it
 \draw[line width=0.5pt, draw=black!70] ([xshift=4pt]in0.north east) -- ([xshift=4pt]in2.south east) coordinate (brk);
 \draw[arr] (brk) |- (comp.west);
-\node[blk=blue, text width=2.85cm] (xt) at (2.55,-0.4) {bridge state\\$x_t=(1{-}\alpha_t)\,x_0+\alpha_t\,x_1$};
+\node[blk=blue, text width=2.85cm] (xt) at (2.55,-0.4) {bridge state $x_t={}$\\{\footnotesize$(1{-}\alpha_t)\,x_0+\alpha_t\,x_1$}};
 \draw[arr] (comp.south) -- (xt.north);
 
 % ------------------------------------------------------------------ U-Net encoder: [N | S | T] per level
@@ -83,6 +83,6 @@
 \node[tile] (pred) at (12.35,1.0) {\includegraphics[width=\T]{figures/method/pred.jpg}};
 \node[ttl, above=0pt of pred] {$\hat x_0$};
 \draw[arr] (D0.east) -- (pred.west);
-\node[lab, anchor=north west] at (8.3,2.0) {network $f_\theta(x_t,t,c)\to\hat x_0$\\4 bands, 129\,M parameters};
+\node[lab, anchor=north west] at (8.3,2.0) {network {\footnotesize$f_\theta(x_t,t,c)\to\hat x_0$}\\4 bands, 129\,M parameters};
 
 \end{tikzpicture}

@@ -1,0 +1,37 @@
+cell,patch,roi,date,flagged,visual,note
+0,africa/ROIs2017/32/p201,africa/ROIs2017/32,2018-01-10,0.06,surf,"breaking waves on the coast, 33.6S in January"
+1,africa/ROIs2017/32/p221,africa/ROIs2017/32,2018-01-10,0.075,surf,"breaking waves on the coast, 33.6S in January"
+2,asiaEast/ROIs1868/119/p4,asiaEast/ROIs1868/119,2018-02-04,0.165,ice_on_water,frozen aquaculture ponds
+3,asiaEast/ROIs1868/119/p15,asiaEast/ROIs1868/119,2018-01-20,0.051,ice_on_water,frozen ponds
+4,asiaEast/ROIs1868/119/p26,asiaEast/ROIs1868/119,2018-02-04,0.185,ice_on_water,
+5,asiaEast/ROIs1868/119/p56,asiaEast/ROIs1868/119,2018-02-04,0.053,ice_on_water,
+6,asiaEast/ROIs1868/119/p79,asiaEast/ROIs1868/119,2018-02-04,0.251,snow_on_land,snow on field strips
+7,asiaEast/ROIs1868/119/p179,asiaEast/ROIs1868/119,2018-02-04,0.758,ice_on_water,frozen reservoir
+8,asiaEast/ROIs1868/119/p198,asiaEast/ROIs1868/119,2018-02-04,0.063,ice_on_water,
+9,asiaEast/ROIs1970/139/p184,asiaEast/ROIs1970/139,2018-02-01,0.072,unclear,haze over canals; ice or haze
+10,asiaEast/ROIs1970/139/p234,asiaEast/ROIs1970/139,2018-02-01,0.059,snow_on_land,snow patches on fields
+11,asiaWest/ROIs1868/100/p277,asiaWest/ROIs1868/100,2018-01-30,0.102,snow_on_land,mountain snow
+12,europa/ROIs1970/20/p31,europa/ROIs1970/20,2018-01-30,0.444,snow_on_land,
+13,europa/ROIs1970/20/p78,europa/ROIs1970/20,2018-01-30,0.687,snow_on_land,
+14,europa/ROIs1970/20/p80,europa/ROIs1970/20,2018-01-30,0.055,snow_on_land,
+15,europa/ROIs1970/20/p99,europa/ROIs1970/20,2018-01-30,0.717,snow_on_land,
+16,europa/ROIs1970/20/p109,europa/ROIs1970/20,2018-01-30,0.094,snow_on_land,
+17,europa/ROIs1970/20/p110,europa/ROIs1970/20,2018-01-30,0.34,snow_on_land,
+18,europa/ROIs1970/20/p111,europa/ROIs1970/20,2018-01-30,0.444,snow_on_land,
+19,europa/ROIs1970/20/p127,europa/ROIs1970/20,2018-01-30,0.082,snow_on_land,
+20,europa/ROIs1970/20/p132,europa/ROIs1970/20,2018-01-30,0.729,snow_on_land,
+21,europa/ROIs1970/20/p140,europa/ROIs1970/20,2018-01-30,0.396,snow_on_land,
+22,europa/ROIs1970/20/p143,europa/ROIs1970/20,2018-01-30,0.695,snow_on_land,
+23,europa/ROIs1970/20/p160,europa/ROIs1970/20,2018-01-30,0.372,snow_on_land,
+24,europa/ROIs1970/20/p181,europa/ROIs1970/20,2018-01-30,0.2,snow_on_land,
+25,europa/ROIs1970/20/p191,europa/ROIs1970/20,2018-01-30,0.264,snow_on_land,
+26,europa/ROIs1970/20/p206,europa/ROIs1970/20,2018-01-30,0.294,snow_on_land,
+27,europa/ROIs1970/20/p212,europa/ROIs1970/20,2018-01-30,0.233,snow_on_land,
+28,europa/ROIs1970/20/p220,europa/ROIs1970/20,2018-01-30,0.16,snow_on_land,
+29,europa/ROIs1970/20/p223,europa/ROIs1970/20,2018-01-30,0.159,snow_on_land,
+30,europa/ROIs1970/20/p244,europa/ROIs1970/20,2018-01-30,0.144,snow_on_land,
+31,europa/ROIs1970/20/p255,europa/ROIs1970/20,2018-01-30,0.339,snow_on_land,
+32,europa/ROIs1970/20/p259,europa/ROIs1970/20,2018-01-30,0.117,snow_on_land,
+33,europa/ROIs1970/20/p276,europa/ROIs1970/20,2018-01-30,0.223,snow_on_land,
+34,europa/ROIs1970/20/p287,europa/ROIs1970/20,2018-01-30,0.052,snow_on_land,"snow patches, some cumulus"
+35,europa/ROIs2017/63/p271,europa/ROIs2017/63,2018-02-12,0.078,cloud,unmasked cloud fragments

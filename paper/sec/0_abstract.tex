@@ -1,12 +1,13 @@
 \begin{abstract}
 Multi-temporal cloud-removal models reconstruct cloud-free Sentinel-2 images from several cloudy acquisitions and Sentinel-1 SAR, and are usually compared on SEN12MS-CR-TS.
 We audit its test protocol.
-For 32\% of test patches the target is one of the inputs, and ties between equally clear candidate dates are broken in a processor-dependent way.
+With the released loader's defaults, the target is one of the inputs for 32\% of test patches, and ties between equally clear dates are broken in a processor-dependent way.
 All inputs are January--February acquisitions, so a third of the targets lie more than 60 days from every input, and many inputs show snow that the targets lack.
 As a case study, we add a per-date encoder and cloud-aware temporal attention to a four-band SAR--optical network that otherwise sees only a composite of the inputs.
-This raises PSNR by 1.8\dB, with a gain in every test region.
-Attention beats stacking the dates as channels only when an input lies within 60 days of the target, and it averages the clear dates rather than selecting one.
-On frozen test samples that exclude the target, with the released baselines re-run, the resulting network does not differ significantly from UnCRtainTS overall.
-About half of its lead on distant targets is present without the dates, and one snowy region drives most of the overall difference.
+This raises PSNR by 1.0 to 1.8\dB, depending on how checkpoints are selected.
+In a one-seed ablation, attention outperforms stacking the dates as channels for targets within 60 days of an input but not for distant ones, and it spreads its weight over the clear dates.
+With the target excluded and all baselines re-run on frozen samples, the network does not differ significantly from the strongest baseline, UnCRtainTS.
+On targets more than 60 days from every input it is 3\dB better, and the original composite-only network already has half of this margin.
+One snowy region drives most of the overall difference.
 We will release the frozen test dates, per-patch scores and evaluation code.
 \end{abstract}

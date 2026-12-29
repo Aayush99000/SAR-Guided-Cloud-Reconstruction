@@ -2,20 +2,20 @@
 \label{sec:related}
 
 \paragraph{SAR--optical cloud removal.}
-DSen2-CR~\cite{meraner2020dsen2cr} showed that a residual network fed with Sentinel-1 and cloudy Sentinel-2 images can remove thick cloud, and SEN12MS-CR~\cite{ebel2021sen12mscr} provides a global benchmark for this task.
+DSen2-CR~\cite{meraner2020dsen2cr} showed that a residual network fed with Sentinel-1 and cloudy Sentinel-2 images can remove thick cloud, and SEN12MS-CR~\cite{ebel2021sen12mscr} provides a global benchmark.
 GLF-CR~\cite{xu2022glfcr} fuses SAR at global and local scales, and DB-CR~\cite{hu2025dbcr} combines a cloudy-to-clear bridge with attention-based SAR fusion.
 Our composite network follows the design of DB-CR.
 DiffCR~\cite{zou2024diffcr} and EMRDM~\cite{liu2025emrdm} apply diffusion models~\cite{ho2020ddpm} to cloud removal, SeqDMs~\cite{zhao2023seqdms} extends them to SAR--optical sequences, and diffusion bridges~\cite{liu2023i2sb,zhou2024ddbm} start from the degraded image.
-Like InDI~\cite{delbracio2023indi} and cold diffusion~\cite{bansal2023cold}, our bridge restores by direct iteration rather than by denoising, and without added noise it reduces to a one-step regressor (\cref{sec:bridge}).
+Like InDI~\cite{delbracio2023indi} and cold diffusion~\cite{bansal2023cold}, we train a noise-free bridge from the composite to the target, which reduces to a one-step regressor (\cref{sec:bridge}).
 
 \paragraph{Multi-temporal cloud removal.}
-STGAN~\cite{sarukkai2020stgan} combines several cloudy dates with a spatiotemporal GAN, and CTGAN and PMAA~\cite{zou2023pmaa} fuse three cloudy dates with attention on the Sen2\_MTC dataset~\cite{huang2022ctgan}.
+STGAN~\cite{sarukkai2020stgan} combines several cloudy dates with a spatiotemporal GAN, and CTGAN~\cite{huang2022ctgan} and PMAA~\cite{zou2023pmaa} fuse three cloudy dates with attention on Sen2\_MTC.
 AllClear~\cite{zhou2024allclear} is larger than SEN12MS-CR-TS~\cite{ebel2022sen12mscrts}, but we audit the latter because the released models we compare with were trained on it.
 U-TAE~\cite{garnot2021utae}, designed to segment satellite image time series and used as a cloud-removal baseline by UnCRtainTS~\cite{ebel2023uncrtaints}, computes temporal attention masks at its lowest resolution and applies them, upsampled, at every scale.
 U-TILISE~\cite{stucker2023utilise} maps a cloudy sequence to a clear one.
 UnCRtainTS encodes each date with MBConv blocks, aggregates the dates with lightweight temporal attention~\cite{garnot2020ltae} computed on a $32{\times}32$ max-pooled map and upsampled, and predicts a per-pixel variance alongside the image.
 Neither UnCRtainTS nor U-TAE receives cloud masks.
-Our fusion differs in that it attends at every pixel at three scales, is biased by each date's local clear fraction, and can attend to a null token.
+Our fusion instead attends per pixel at three scales, with a cloud-aware bias and a null token (\cref{sec:temporal}).
 Operational best-available-pixel compositing selects, for each pixel, the best clear observation according to cloud, date and other scores~\cite{griffiths2013bap,white2014bap}.
 We include a nearest-in-time variant of this rule as a baseline.
 

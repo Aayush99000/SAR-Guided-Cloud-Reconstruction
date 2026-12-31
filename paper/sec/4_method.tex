@@ -15,26 +15,24 @@ Starting from the mean, each pixel takes the value of the least cloudy date (by 
 Pixels cloudy on all dates keep the mean and form the mask $M$.
 
 \paragraph{Bridge.}
-We connect $x_1$ to the target by the deterministic interpolation
+A network $f_\theta$ predicts $\hat x_0=f_\theta(x_t,t,c)$ from points on the path
 \begin{equation}
   x_t=(1-\alpha_t)\,x_0+\alpha_t\,x_1,\qquad \alpha_t=1-\cos(\pi t/2),
   \label{eq:bridge}
 \end{equation}
-for $t\in[0,1]$, with no added noise: the straight path of flow matching~\cite{lipman2023flow,liu2023rectified} with a cosine schedule, and a noise-free variant of the DB-CR bridge~\cite{hu2025dbcr}.
-A network $f_\theta$ predicts $\hat x_0=f_\theta(x_t,t,c)$ from the conditioning $c$: the composite, SAR, $M$, the input series and $\mathrm{doy}^\ast$.
+and from the conditioning $c$: the composite, SAR, $M$, the input series and $\mathrm{doy}^\ast$.
+This is the DB-CR bridge~\cite{hu2025dbcr} without noise, or the straight path of flow matching~\cite{lipman2023flow,liu2023rectified} with a cosine schedule.
 We train with $t\sim\mathcal U[0.02,1]$.
-Because $x_1$ is also an input, $x_0=(x_t-\alpha_t x_1)/(1-\alpha_t)$ follows by algebra for every $t<1$, so only draws near $t{=}1$ train the task solved at test time.
-
-\paragraph{Sampling.}
-We use $N{=}3$ steps on the grid $t_n=1-n/N$: starting at $x=x_1$, we iterate $x\leftarrow(1-r_n)\,\hat x_0+r_n\,x$ with $r_n=\alpha_{t_{n+1}}/\alpha_{t_n}$ and return the last $\hat x_0$, clipped to $[0,1]$.
-One, three and ten steps give 29.07, 29.10 and 28.83\dB (seed 42), so the network acts as a one-pass regressor.
-We keep the bridge because our networks were trained with it.
+Because $x_1$ is also an input, $x_0$ follows from $x_t$ by algebra for every $t<1$.
+Only draws near $t{=}1$ pose the task solved at test time.
+For sampling, we start at $x=x_1$ and iterate $x\leftarrow(1-r_n)\,\hat x_0+r_n\,x$ with $r_n=\alpha_{t_{n+1}}/\alpha_{t_n}$ on the grid $t_n=1-n/N$, returning the last $\hat x_0$, clipped to $[0,1]$, after $N{=}3$ steps.
+One, three and ten steps give 29.07, 29.10 and 28.83\dB (seed 42): at test time, the network trained on this bridge acts as a one-pass regressor.
 
 \subsection{Network}
 \label{sec:denoiser}
 The network is a four-level U-Net~\cite{ronneberger2015unet} built from NAFBlocks~\cite{chen2022nafnet}, with widths 64, 128, 256 and 512 and with 1, 1, 1 and 28 blocks per level.
 Its input concatenates $x_t$, $x_1$, the six SAR channels of the three dates and $M$.
-A conditioning embedding $e$, the sum of a sinusoidal embedding $\psi(t)$ of the bridge time and an embedding of the target day of year (\cref{sec:temporal}), shifts the features in every NAFBlock.
+A conditioning embedding $e$, the sum of a sinusoidal embedding $\psi(t)$ of the bridge time and an embedding of the target day of year (\cref{sec:temporal}), shifts the features in every U-Net NAFBlock.
 
 A separate SAR encoder of the same shape, without time input, produces SAR features at the four resolutions.
 After each encoder level, a SAR fusion block (S) applies channel cross-attention as in DB-CR, with queries from the optical features and keys and values from the SAR features.
@@ -46,6 +44,11 @@ The \emph{composite network} is the same architecture without the mask input, th
 % Table 2 is defined here, not in Sec. 5, so that it is read on page 4 and floats to the top of page 5.
 \begin{table*}[t]
   \centering
+  \caption{\textbf{Comparison on SEN12MS-CR-TS} (B2, B3, B4, B8; $T{=}3$; 3{,}716 test patches).
+  \emph{Mask}: cloud masks used, to build the composite or as input. \emph{Date}: target date used. \emph{Never obs.}: pixels cloudy in all inputs.
+  Our rows average two seeds, whose PSNRs differ by 0.08\dB (composite) and 0.28\dB (temporal), with seed 42 at its best-validation epoch.
+  Bold: best mean under our protocol (PSNR tests in \cref{tab:diffs}). \emph{Orig.\ sampling}: the target can be an input, and $\infty$ marks a mean made infinite by exact copies.}
+  \label{tab:main}
   \footnotesize
   \setlength{\tabcolsep}{3.6pt}
   \begin{tabular}{@{}lccccccccccc@{}}
@@ -59,11 +62,6 @@ The \emph{composite network} is the same architecture without the mask input, th
     \tableinput{tables/main.tex}
     \bottomrule
   \end{tabular}
-  \caption{\textbf{Comparison on SEN12MS-CR-TS} (B2, B3, B4, B8; $T{=}3$; 3{,}716 test patches).
-  \emph{Mask}: cloud masks used, to build the composite or as input. \emph{Date}: target date used. \emph{Never obs.}: pixels cloudy in all inputs.
-  Our rows average two seeds, whose PSNRs differ by 0.08\dB (composite) and 0.28\dB (temporal), with seed 42 at its best-validation epoch.
-  Bold: best mean under our protocol (significance in \cref{tab:diffs}). \emph{Orig.\ sampling}: the target can be an input, and $\infty$ marks a mean made infinite by exact copies.}
-  \label{tab:main}
 \end{table*}
 
 \subsection{Temporal fusion}
@@ -87,10 +85,9 @@ At encoder levels $\ell\le2$, after SAR fusion, each pixel $p$ of the optical fe
 where $w=\mathrm{softmax}(a^1,\dots,a^T,a^\varnothing)$ and LN is layer normalisation.
 Here $\rho^k_\ell(p)$ is the fraction of clear pixels of date $k$ in the cell that $p$ covers at level $\ell$, floored at $10^{-4}$.
 A fully cloudy date therefore receives a logit penalty of $-9.2$, which down-weights it without excluding it.
-The always-present null token $(\kappa^\varnothing,\nu^\varnothing)$ lets a pixel ignore all dates, for example when every date is cloudy there, and fall back on SAR and the composite.
+The always-present null token $(\kappa^\varnothing,\nu^\varnothing)$ lets a pixel ignore the dates, for example where all are cloudy, and fall back on SAR and the composite.
 Attention has one, two and four heads of width $d_h{=}64$ at the three levels.
-We initialise $W_O$, $\kappa^\varnothing$, $\nu^\varnothing$ and $W_e$ to zero, so the temporal branch is initially inactive.
-The temporal network is trained from scratch.
+We initialise $W_O$, $\kappa^\varnothing$, $\nu^\varnothing$ and $W_e$ to zero, so that the temporal branch starts inactive, and train the whole network from scratch.
 
 \paragraph{Target-date conditioning.}
 We embed $\mathrm{doy}^\ast$ with sines and cosines of four harmonics and an MLP with zero-initialised output, and add the result to $\psi(t)$ to form $e$.

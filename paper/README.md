@@ -27,10 +27,13 @@ Reviews and the author responses are in `review/`. The visual audits behind Sec.
 `results/protocol/mask_audit/` (64 cloud-masked inputs) and `results/protocol/snow_audit/`
 (36 snow-flagged inputs, 24 snowy targets; `scripts/snow_audit.py`).
 
-Layout: the paper fills exactly 8 pages, with References starting on page 8 and about 3 lines to
-spare (TODO notes hidden). Table 2 is defined in `sec/4_method.tex`, not `sec/5_setup.tex`, so that
-LaTeX reads it on page 4 and places it at the top of page 5. `cvpr.sty` sets `\hfuzz=30pt`, which
-hides overfull lines; add `\hfuzz=0.5pt` before `\begin{document}` to see them.
+Layout: the main text ends on page 8, with References starting at the bottom of page 8 and
+about 2 lines to spare (TODO notes hidden). Table 2 is defined in `sec/4_method.tex`, not
+`sec/5_setup.tex`, so that LaTeX reads it on page 4 and places it at the top of page 5. Table 4 is
+defined next to Table 3 at the top of `sec/6_results.tex`, so that both go to page 6; defined later,
+it slides to page 7 and pushes Table 5 onto page 8. Table captions are above the tables, as the
+CVPR kit requires. `cvpr.sty` sets `\hfuzz=30pt`, which hides overfull lines; add `\hfuzz=0.5pt`
+before `\begin{document}` to see them.
 
 ## Before submission
 

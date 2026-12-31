@@ -258,6 +258,21 @@ if C3.exists():
             "psnr": float(f3.psnr.mean()), "psnr_frozen": float(D[("full", "ours")].psnr.mean()),
             "diff_unc": paired_ci(d3, T), "p_unc": signflip(d3, T),
             "rois_full_beats_unc": roi_wins(f3.psnr.values, c3.psnr.values, T)}
+        # the other targets change the task mix: gaps, leak rate, and the near/far split there
+        MAN3 = pd.read_csv(R / "protocol" / "test_manifest_other_node.csv")
+        MO3 = MAN3[MAN3.protocol == "ours"].set_index("patch_id").loc[ref]
+        MU3 = MAN3[MAN3.protocol == "uncrtaints"].set_index("patch_id").loc[UU.patch_id.values]
+        FAR3 = MO3.min_gap_days.values > GAP_SPLIT
+        o3 = num["protocol"]["full_ours_other_targets"]
+        o3.update({"far_frac": float(FAR3.mean()), "gap_gt120_frac": float((MO3.min_gap_days.values > 120).mean()),
+                   "gap_median": float(np.median(MO3.min_gap_days.values)),
+                   "target_in_inputs": float(MU3.target_in_inputs.values.astype(bool).mean()),
+                   "same_target": float((MO3.target_date.values == MO.target_date.values).mean())})
+        for tag, m in (("near", ~FAR3), ("far", FAR3)):
+            o3[f"diff_unc_{tag}"] = paired_ci(d3[m], T[m])
+            o3[f"p_unc_{tag}"] = signflip(d3[m], T[m])
+            o3[f"rois_{tag}"] = [roi_wins(f3.psnr.values[m], c3.psnr.values[m], T[m]), int(len(eligible(T[m])))]
+            o3[f"n_{tag}"] = int(m.sum())
 # the same for UnCRtainTS-L2 under the UnCRtainTS protocol (the run first committed in a8dd581)
 L3 = R / "uncrtaints_multitemporalL2" / "uncrtaints" / "test_metrics_other_node.csv"
 if L3.exists():
@@ -335,6 +350,12 @@ for name, o in others.items():
     num[f"win_full_{name}_psnr"] = float((F.psnr > o.psnr).mean())
 num["win_full_unc_lpips"] = float((F.lpips < U.lpips).mean())
 num["diff_full_unc_psnr_uprot"] = paired_ci(D[("full", "uncrtaints")].psnr.values - UU.psnr.values, T)
+num["p_full_unc_psnr_uprot"] = signflip(D[("full", "uncrtaints")].psnr.values - UU.psnr.values, T)
+# the far-target gain over UnCRtainTS for other gap thresholds than GAP_SPLIT
+num["gap_split_sweep"] = {str(th): {"n": int((GAP > th).sum()),
+                                    "diff": float((F.psnr.values - U.psnr.values)[GAP > th].mean()),
+                                    "p": signflip((F.psnr.values - U.psnr.values)[GAP > th], T[GAP > th])}
+                          for th in (30, 45, 60, 90, 120)}
 num["diff_v1_unc_psnr"] = paired_ci(V.psnr.values - U.psnr.values, T)
 num["diff_paste_full_psnr"] = paired_ci(P.psnr.values - F.psnr.values, T)
 num["diff_paste_unc_psnr"] = paired_ci(P.psnr.values - U.psnr.values, T)

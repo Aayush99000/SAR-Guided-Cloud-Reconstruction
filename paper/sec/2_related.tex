@@ -22,4 +22,4 @@ We include a nearest-in-time variant of this rule as a baseline.
 \paragraph{Benchmark audits.}
 Leakage between training and test data inflates reported performance in many fields that apply machine learning~\cite{kapoor2023leakage}.
 In ecological and Earth-observation mapping, spatially correlated samples make random splits and per-sample statistics over-optimistic~\cite{ploton2020spatial,roberts2017cv}.
-We find that the SEN12MS-CR-TS test sampling can leak the target into the inputs (\cref{sec:protocol}), and we resample whole ROIs to account for spatial correlation.
+The U-TILISE authors called scoring SEN12MS-CR-TS on the least cloudy date alone optimistic and kept gaps between frames under four weeks~\cite{stucker2023utilise}. We find that its test sampling can also leak the target into the inputs and mixes gap filling with seasonal prediction (\cref{sec:protocol}), and we resample whole ROIs to account for spatial correlation.

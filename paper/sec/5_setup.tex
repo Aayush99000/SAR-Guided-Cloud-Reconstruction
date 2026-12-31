@@ -12,8 +12,8 @@ This baseline takes each pixel from the clear input closest in time to the targe
 Pixels clear in no input take the median of the filled pixels, and a patch with no clear pixel copies its least cloudy input.
 We also run the released weights of UnCRtainTS~\cite{ebel2023uncrtaints} (single model, diagonal covariance), UnCRtainTS-$L_2$ (trained with an $L_2$ loss) and U-TAE~\cite{garnot2021utae}, all for $T{=}3$, through the authors' code on the same samples.
 These read all 13 Sentinel-2 bands and are scored on B2, B3, B4 and B8 with our metric code.
-Only retraining could remove their other differences from our networks.
-They were trained on the acquisitions adjacent to the target (\cref{sec:protocol}), use no perceptual loss and have 100 to 225 times fewer parameters, and \cref{tab:main} lists which models use cloud masks and the target date.
+They were trained on the acquisitions adjacent to the target (\cref{sec:protocol}), use no perceptual loss and have 100 to 225 times fewer parameters.
+Only retraining could remove these differences (see also the mask and date columns of \cref{tab:main}).
 
 \paragraph{Metrics.}
 Metrics are computed per patch on top-of-atmosphere reflectance clipped to $[0,1]$, and then averaged over patches.
@@ -23,7 +23,7 @@ We split PSNR into pixels cloudy in every input (the mask $M$, \emph{never obser
 
 \paragraph{Statistics.}
 Patches within an ROI are correlated, so inference treats whole ROIs as units.
-For each paired difference of patch-weighted means, we report the $p$-value of an exact two-sided sign-flip test over ROIs, and a 95\% interval, written as $\Delta$\ci{\text{low}}{\text{high}}, that holds the shifts of the difference this test does not reject~\cite{ernst2004permutation}.
+For each paired difference of patch-weighted means, we report the $p$-value of an exact two-sided sign-flip test over ROIs, and the 95\% interval $\Delta$\ci{\text{low}}{\text{high}} obtained by inverting this test~\cite{ernst2004permutation}.
 The interval therefore excludes zero exactly when $p{<}0.05$.
 We also count the ROIs on which a method is ahead, among ROIs with at least 20 patches in the subset.
 These estimates treat the trained networks as fixed and ignore seed variation.
@@ -31,14 +31,14 @@ The analyses by temporal gap, never-observed area and snow are exploratory and n
 
 \paragraph{Implementation.}
 We train with AdamW~\cite{loshchilov2019adamw} (learning rate $5{\times}10^{-5}$, weight decay 0.01, 1{,}000 warm-up steps, cosine decay over 100 epochs) at an effective batch size of 8 on one V100 GPU in FP32, with gradient clipping at 1 and dropout 0.1.
-We evaluate an exponential moving average of the weights (decay 0.9999) and validate every two epochs with five sampling steps.
+We evaluate a moving average of the weights (decay 0.9999) and validate every two epochs with five steps.
 Training for 100 epochs takes about nine days.
 
 \paragraph{Seeds and checkpoints.}
-Both networks are trained with seeds 42 and 1, and we report their mean, using epoch 100 for seed 1.
-For seed 42, only the best-validation checkpoints of the temporal and composite networks are available (epochs 60 and 94), and we report those.
-Validation PSNR is a poor model-selection criterion here, because validation rewards copying (\cref{sec:protocol}).
-For seed 1, validation PSNR peaked at epoch 10 (temporal network) and 44 (composite network), which score 27.94 and 27.72\dB on test.
-We therefore report the last epoch, a rule we adopted after observing this on the test set.
-Both networks use $\beta{=}0.8$, and with $\beta{=}0.5$ (seed 42) the temporal network still gains 1.71\dB\ci{1.01}{2.39} over the composite network.
+Both networks are trained with seeds 42 and 1, and we report their mean.
+For seed 42, only the best-validation checkpoints are available (temporal network: epoch 60, composite: 94).
+For seed 1, we report epoch 100, a rule we adopted after seeing that the best-validation checkpoints (temporal: epoch 10, composite: 44) score 27.94 and 27.72\dB on test.
+Validation PSNR is a poor criterion here because the validation ROIs favour near targets (\cref{sec:protocol}).
+Both networks use $\beta{=}0.8$, restored after a uniform loss ($\beta{=}0.5$) scored lower on the test set in an early composite-network run.
+With $\beta{=}0.5$ (seed 42), the temporal network still gains 1.71\dB\ci{1.01}{2.39} over the composite.
 \TODO{Retrain seed 42 to epoch 100 and report epoch 100 for every row; measure inference time and FLOPs per patch.}

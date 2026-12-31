@@ -9,7 +9,7 @@ DiffCR~\cite{zou2024diffcr} and EMRDM~\cite{liu2025emrdm} apply diffusion models
 Like InDI~\cite{delbracio2023indi} and cold diffusion~\cite{bansal2023cold}, we train a noise-free bridge from the composite to the target, which reduces to a one-step regressor (\cref{sec:bridge}).
 
 \paragraph{Multi-temporal cloud removal.}
-STGAN~\cite{sarukkai2020stgan} combines several cloudy dates with a spatiotemporal GAN, and CTGAN~\cite{huang2022ctgan} and PMAA~\cite{zou2023pmaa} fuse three cloudy dates with attention on Sen2\_MTC.
+STGAN~\cite{sarukkai2020stgan} combines several cloudy dates with a spatiotemporal GAN, and CTGAN~\cite{huang2022ctgan} and PMAA~\cite{zou2023pmaa}, both evaluated on the Sen2\_MTC dataset, fuse three cloudy dates with attention.
 AllClear~\cite{zhou2024allclear} is larger than SEN12MS-CR-TS~\cite{ebel2022sen12mscrts}, but we audit the latter because the released models we compare with were trained on it.
 U-TAE~\cite{garnot2021utae}, designed to segment satellite image time series and used as a cloud-removal baseline by UnCRtainTS~\cite{ebel2023uncrtaints}, computes temporal attention masks at its lowest resolution and applies them, upsampled, at every scale.
 U-TILISE~\cite{stucker2023utilise} maps a cloudy sequence to a clear one.
@@ -18,8 +18,9 @@ Neither UnCRtainTS nor U-TAE receives cloud masks.
 Our fusion instead attends per pixel at three scales, with a cloud-aware bias and a null token (\cref{sec:temporal}).
 Operational best-available-pixel compositing selects, for each pixel, the best clear observation according to cloud, date and other scores~\cite{griffiths2013bap,white2014bap}.
 We include a nearest-in-time variant of this rule as a baseline.
+In vegetation monitoring, SAR time series fill optical gaps in derived variables such as leaf area index or the normalised difference vegetation index (NDVI), with Gaussian processes~\cite{pipia2019fusing} or recurrent networks~\cite{zhao2020deeply,garioud2021recurrent}; there, as in our far targets, the gap can span a season.
 
 \paragraph{Benchmark audits.}
 Leakage between training and test data inflates reported performance in many fields that apply machine learning~\cite{kapoor2023leakage}.
 In ecological and Earth-observation mapping, spatially correlated samples make random splits and per-sample statistics over-optimistic~\cite{ploton2020spatial,roberts2017cv}.
-The U-TILISE authors called scoring SEN12MS-CR-TS on the least cloudy date alone optimistic and kept gaps between frames under four weeks~\cite{stucker2023utilise}. We find that its test sampling can also leak the target into the inputs and mixes gap filling with seasonal prediction (\cref{sec:protocol}), and we resample whole ROIs to account for spatial correlation.
+The U-TILISE authors called scoring SEN12MS-CR-TS on the least cloudy date alone optimistic and kept gaps between frames under four weeks~\cite{stucker2023utilise}. We show that its test sampling can also leak the target into the inputs and that it mixes gap filling with seasonal prediction (\cref{sec:protocol}). We also resample whole ROIs to account for spatial correlation.

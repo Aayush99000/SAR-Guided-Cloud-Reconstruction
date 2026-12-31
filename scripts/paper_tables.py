@@ -758,6 +758,76 @@ fig.tight_layout(pad=0.3)
 (OUT / "figures").mkdir(parents=True, exist_ok=True)
 fig.savefig(OUT / "figures" / "stratified.pdf", bbox_inches="tight")
 
+# ---------------------------------------------------------------- KDD version: both checkpoint rules, land cover, far-target scope
+def _cmp(a: np.ndarray, b: np.ndarray, m: np.ndarray) -> dict:
+    """Paired PSNR difference a - b on subset m: mean, interval, p, ROI wins / eligible ROIs, n."""
+    return {"diff": paired_ci((a - b)[m], T[m]), "p": signflip((a - b)[m], T[m]),
+            "rois": [roi_wins(a[m], b[m], T[m]), int(len(eligible(T[m])))], "n": int(m.sum())}
+
+
+ALL = np.ones(len(T), bool)
+SUBSETS = {"all": ALL, "near": ~FAR, "far": FAR}
+# best-validation rule for both seeds (seed 42: epochs 60/94; seed 1: the best-validation checkpoints)
+BV = {"full": mean2(ours(S42["full"]), ours("ts_temporal_a08_official_s1")),
+      "v1": mean2(ours(S42["v1"]), ours("ts_v1_official_s1"))}
+for d in BV.values():
+    d["psnr_obs"] = psnr_observed(d, NEVER)
+    d["rmse"] = 10 ** (-d.psnr.values / 20)
+# extra rows of Table 2 in the KDD version (paper_kdd): both networks under the best-validation rule
+bv_lines = []
+for label, key in (("Composite network, best val.", "v1"), ("Temporal network, best val.", "full")):
+    cells = list(INFO[key]) + [fmt(np.nanmean(BV[key][k].values), k) for k in COLS] + ["--"]
+    bv_lines.append(f"{label} & " + " & ".join(cells) + " \\\\")
+(OUT / "tables" / "main_bestval.tex").write_text("\n".join(bv_lines) + "\n")
+Fp, Vp, Up = F.psnr.values, V.psnr.values, U.psnr.values
+Fb, Vb = BV["full"].psnr.values, BV["v1"].psnr.values
+num["kdd"] = {"bestval": {"main_full": {k: float(np.nanmean(BV["full"][k].values)) for k in COLS},
+                          "main_v1": {k: float(np.nanmean(BV["v1"][k].values)) for k in COLS}}}
+for tag, m in SUBSETS.items():
+    num["kdd"]["bestval"][f"full_unc_{tag}"] = _cmp(Fb, Up, m)
+    num["kdd"]["bestval"][f"v1_unc_{tag}"] = _cmp(Vb, Up, m)
+    num["kdd"]["bestval"][f"full_v1_{tag}"] = _cmp(Fb, Vb, m)
+    num["kdd"][f"full_v1_{tag}"] = _cmp(Fp, Vp, m)            # main (mixed) rule
+# who the far targets are: month, region, hemisphere
+tmon = np.array([int(s[5:7]) for s in MO.target_date])
+reg = np.array([t.split("/")[0] for t in T])
+TURKEY = "asiaWest/ROIs1868/100"
+num["kdd"]["far_scope"] = {
+    "n": int(FAR.sum()), "apr_sep": int(((tmon >= 4) & (tmon <= 9))[FAR].sum()),
+    "europe_turkey_frac": float(((reg == "europa") | (T == TURKEY))[FAR].mean()),
+    "southern": int(sum(LAT.get(t, 0) < 0 for t in T[FAR])) if LAT else None,
+    "month_counts": {int(k): int(v) for k, v in zip(*np.unique(tmon[FAR], return_counts=True))}}
+# ESA WorldCover 2020 per patch (scripts/worldcover_per_patch.py)
+WC_CSV = R / "protocol" / "worldcover_per_patch.csv"
+if WC_CSV.exists():
+    WC = pd.read_csv(WC_CSV).set_index("patch_id").loc[ref]
+    dom = WC.dominant.values
+    lc = {"dominant_counts": pd.Series(dom).value_counts().to_dict()}
+    for cls in ("tree_cover", "cropland", "grassland", "built_up"):
+        for tag, m in SUBSETS.items():
+            mm = m & (dom == cls)
+            lc[f"{cls}_{tag}"] = {"main": _cmp(Fp, Up, mm), "bestval": _cmp(Fb, Up, mm),
+                                  "v1_unc": float((Vp - Up)[mm].mean()), "full_psnr": float(Fp[mm].mean()),
+                                  "unc_psnr": float(Up[mm].mean())}
+    SNOWY_ROI = "europa/ROIs1970/20"
+    for name, mm in (("tree_far_excl_snowroi", FAR & (dom == "tree_cover") & (T != SNOWY_ROI)),
+                     ("nontree_far", FAR & (dom != "tree_cover")),
+                     ("nontree_far_excl_snowroi", FAR & (dom != "tree_cover") & (T != SNOWY_ROI))):
+        lc[name] = {"main": _cmp(Fp, Up, mm), "bestval": _cmp(Fb, Up, mm)}
+    tf = WC.tree_cover.values
+    lc["far_by_tree_frac"] = [{"lo": lo, "hi": hi, "n": int((FAR & (tf >= lo) & (tf < hi)).sum()),
+                               "diff": float((Fp - Up)[FAR & (tf >= lo) & (tf < hi)].mean()),
+                               "diff_bestval": float((Fb - Up)[FAR & (tf >= lo) & (tf < hi)].mean())}
+                              for lo, hi in ((0, .25), (.25, .5), (.5, .75), (.75, 1.01))]
+    num["kdd"]["landcover"] = lc
+# training samplers: share of training samples whose target is far from every input (scripts/train_sampler_gaps.py)
+TS_CSV = R / "protocol" / "train_sampler_gaps.csv"
+if TS_CSV.exists():
+    tsg = pd.read_csv(TS_CSV)
+    num["kdd"]["train_sampler"] = {c: {"n": int(len(x)), "median": float(x.median()), "gt30": float((x > 30).mean()),
+                                       "gt60": float((x > 60).mean()), "gt120": float((x > 120).mean())}
+                                   for c in ("gap_ours", "gap_uncrtaints") for x in [tsg[c].dropna()]}
+
 (OUT / "numbers.json").write_text(json.dumps(num, indent=1))
 for k, v in num.items():
     if k not in ("by_gap", "by_never", "per_roi", "loo_full_unc_psnr"):

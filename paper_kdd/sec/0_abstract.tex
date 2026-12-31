@@ -1,13 +1,15 @@
 \begin{abstract}
-Clouds hide most Sentinel-2 acquisitions, and the gaps they leave in optical time series limit crop, forest and land-cover monitoring.
-Models that reconstruct cloud-free images from several cloudy acquisitions and Sentinel-1 SAR are usually compared on SEN12MS-CR-TS.
+Clouds hide many Sentinel-2 acquisitions, and the gaps they leave in optical time series limit crop, forest and land-cover monitoring.
+Models that fill these gaps from several cloudy acquisitions and cloud-penetrating Sentinel-1 radar (SAR) are usually compared on the SEN12MS-CR-TS benchmark.
 We audit its test protocol.
-With the released loader's defaults, the target is one of the inputs for 32\% of test patches, and ties between equally clear dates are broken differently by different NumPy versions and processors.
-All inputs are January--February acquisitions: 34\% of our targets, and 72\% of those another processor selects, lie more than 60 days from every input, and many inputs show snow that the targets lack.
-As a case study, we add a per-date encoder and cloud-aware temporal attention to a four-band SAR--optical network that otherwise sees only a composite of the inputs.
-This raises PSNR by 1.0\dB with best-validation checkpoints and by 1.8\dB with a rule partly chosen on test data.
-With the target excluded and all baselines re-run on frozen test dates, the network does not differ significantly from the strongest baseline, UnCRtainTS, and its overall lead comes from one snowy region.
-On targets more than 60 days from every input it is 3\dB better, also on another processor's targets, and the composite-only network already has half of this margin. On fully observed patches it tends to be worse.
-In a one-seed ablation, attention outperforms stacking the dates as channels for targets within 60 days of an input but not for distant ones, and it weights the clear dates almost equally.
-For users of reconstructed images, a single benchmark score therefore says little about how well a gap in another season is filled. We release the frozen test dates, per-patch scores and evaluation code.
+With the released loader's defaults, the target (the least cloudy date of the year) is also an input for 32\% of test patches, and when several dates are equally clear, the choice of target can depend on the NumPy version and the processor.
+All inputs are acquired in January or February, but targets come from any month: a third lie more than 60 days from every input, and many inputs show snow that the targets lack.
+As a case study, we take a four-band SAR--optical network that sees only a composite of the inputs and give it the individual dates through cloud-aware attention.
+This raises PSNR by 1.0 to 1.8\dB, depending on the checkpoint rule.
+With the target excluded and all baselines re-run on fixed test dates, the network does not differ significantly from the strongest baseline, UnCRtainTS.
+On targets more than 60 days from every input, nearly all of them April--September dates in the northern hemisphere, it is 2.4 to 3.2\dB better, most of all over forests, and a network given only the composite already has half or more of this margin.
+Such gaps occur in a third of our training samples and in none of those of UnCRtainTS.
+Where every pixel is clear in some input, our network tends to be worse.
+A single score on this benchmark thus says little about how well a model fills a gap in another season.
+We release the test dates, per-patch scores and evaluation code.
 \end{abstract}

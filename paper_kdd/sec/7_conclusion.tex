@@ -1,48 +1,46 @@
-\section{Discussion}
-\label{sec:discussion}
-
-In operational use, pixels that a nearly simultaneous input shows clear are better copied from that input: on such pixels, the temporal network scores lower than UnCRtainTS and the nearest-clear-pixel baseline (\cref{sec:when}).
-Unlike UnCRtainTS, the network gives no confidence measure.
-It also removes snow even when the target date is snowy, which rules it out for snow monitoring.
-
 \section{Limitations and Ethical Considerations}
 \label{sec:limits}
 
 \paragraph{Limitations.}
-Our networks read and reconstruct the four 10\,m bands, and the baselines read all thirteen.
+Our networks read and reconstruct the four 10\,m bands, and the baselines read all 13.
 Without short-wave infrared bands, our networks cannot tell snow from cloud spectrally and rely on s2cloudless masks computed from ten bands, which themselves confuse snow and cloud.
 The never-observed set depends on these masks too: half of the test input dates are masked completely, and 59 of 64 such dates sampled at random hide the ground.
+The masks also leave out cloud shadows, which datasets such as CloudSEN12~\cite{aybar2022cloudsen12} label separately.
 The day-of-year conditioning ignores latitude, so the same date can mean different seasons.
 On top-of-atmosphere reflectance, predicting another season also means predicting its illumination.
 Like UnCRtainTS, we use no SAR from the target date, so far targets require seasonal prediction from January--February data.
 An operational system would usually have a Sentinel-1 pass within days of the target.
 The comparison with UnCRtainTS is uncontrolled (\cref{sec:setup}).
-Our evidence rests on two seeds, mixed checkpoint rules, one benchmark and $T{=}3$, and lacks inference times and networks trained without SAR or with direct regression instead of the bridge of \cref{eq:bridge}.
-\TODO{Retrain UnCRtainTS on 4 bands under our protocol, with and without the target date.}
+Our evidence rests on two seeds, two checkpoint rules, one benchmark and $T{=}3$. We have not measured inference times or trained networks without SAR or with direct regression instead of the bridge of \cref{eq:bridge}.
+% TODO (GPU, user's decision; see README): Retrain UnCRtainTS on 4 bands under our protocol, with and without the target date.}
 
 \paragraph{Ethical considerations.}
 We use only SEN12MS-CR-TS, which is built from open Copernicus Sentinel-1 and Sentinel-2 data.
-At 10\,m resolution the images show no individuals, and the study involves no personal data or human subjects.
-The 13 test ROIs lie between 34$^\circ$S and 49$^\circ$N, all inputs come from January and February 2018, and the snowy inputs and snowy targets each come mostly from one ROI (\cref{sec:protocol}).
-Our results may therefore not hold at high latitudes or for other seasons, years or sensors.
+At 10\,m resolution the images show no individuals, and the study involves no personal data or human subjects, so no consent was needed.
+The 13 test ROIs cover only 34$^\circ$S to 49$^\circ$N, only one, in Queensland at 18$^\circ$S, lies in the tropics, none near the equator, where clouds persist longest, all inputs come from January and February 2018, and the snowy inputs and snowy targets each come mostly from one ROI (\cref{sec:protocol}).
+Our results may therefore not hold in the humid tropics, at high latitudes or for other seasons, years or sensors, and a model's area of applicability should be checked before it is used elsewhere~\cite{meyer2021predicting}.
 The main risk of this technology is that reconstructed pixels are taken for observations.
-On a date without a clear acquisition, a reconstruction is a prediction: our networks remove real snow, and for distant targets they render a season that no input shows.
-Used as evidence of the state of a field, a flood or a forest clearing on that date, such pixels could mislead decisions in agriculture, insurance or law enforcement.
-We therefore recommend distributing reconstructions with a per-pixel flag for pixels that no input observed and the gap to the nearest clear input.
-Each network we report took about nine days to train on one V100 GPU (\cref{sec:setup}).
+On a date without a clear acquisition, a reconstruction is a prediction: our networks probably remove real snow, and for distant targets they render a season that no input shows.
+Used as evidence of what a field or forest looked like on that date, for example in an insurance claim or a deforestation case, such pixels could mislead.
+We therefore recommend distributing reconstructions with two per-pixel layers: a flag for pixels that no input observed, and the gap in days to the nearest clear input.
+On fully observed patches the temporal network scores lower than UnCRtainTS and the nearest-clear-pixel baseline (\cref{sec:when}), so a pixel that is clear in an input close to the target date is probably better copied from that input.
+Unlike UnCRtainTS, our network gives no per-pixel uncertainty, and because it probably removes snow even when the target date is snowy, it should not be used to monitor snow.
+Each of our final networks took about nine days to train on one V100 GPU (\cref{sec:setup}).
+\TODO{Check the licence of SEN12MS-CR-TS on its mediaTUM page and state it here.}
 
 \section{Conclusion}
 \label{sec:conclusion}
 The standard sampling of SEN12MS-CR-TS can leak the target into the inputs, and its single score mixes gap filling from nearly simultaneous dates with seasonal prediction and snow removal, in proportions that change with the processor.
 Giving a SAR--optical network the individual dates raises PSNR by 1.0 to 1.8\dB, depending on the checkpoint rule, and a clear-fraction weighting of the dates does almost as well as the learned attention.
-Compared with UnCRtainTS, the temporal network is better on far targets, on both target sets, and on one snowy ROI and tends to be worse on observed pixels of near targets, and the overall score averages these differences away.
-We recommend that evaluations on this benchmark exclude the target from the inputs, break ties with a stable sort, report results by temporal gap and snow, and resample ROIs rather than patches, and that papers share their exact test dates and state the bands used.
+Compared with UnCRtainTS, the temporal network is better on far targets (on both target sets), most of all over forests, and on one snowy ROI, but tends to be worse on observed pixels of near targets. The overall score averages these differences away.
+We recommend that evaluations on this benchmark exclude the target from the inputs (i), report results by temporal gap and snow (ii, iii), use the released test dates or, when drawing new ones, break ties with a stable sort (iv), keep the duplicated test ROIs out of training (v) and resample ROIs rather than patches, and that papers share their exact test dates and state the bands used (vi).
 
 \paragraph{Availability.}
 SEN12MS-CR-TS is publicly available~\cite{ebel2022sen12mscrts}.
-The frozen test dates, per-patch scores and evaluation code are at \TODO{repository URL. It must be in the submitted PDF: the rebuttal allows no links.}
+The frozen test dates, per-patch scores and evaluation code are at \TODO{repository URL (required here: the rebuttal allows no links).}
 
 \begin{acks}
-\TODO{ACM's authorship policy requires disclosing the use of generative AI to create content. Agree the wording, e.g.: ``The authors used Claude (Anthropic) to help draft and edit the text and the analysis scripts. The authors checked all content and take full responsibility for it.'' Add funding and the Explorer cluster (Northeastern Research Computing) if applicable.}
+Contains modified Copernicus Sentinel data (2018).\par
+\TODO{generative-AI disclosure (ACM policy; draft wording in README), funding, compute.}
 \end{acks}
 

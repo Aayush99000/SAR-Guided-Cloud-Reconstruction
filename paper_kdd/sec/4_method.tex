@@ -1,52 +1,46 @@
 \section{Method}
 \label{sec:method}
 
-\subsection{Problem setup}
+\begin{figure*}[t]
+  \centering
+  \input{../paper/figures/method}
+  \caption{\textbf{Overview of the temporal network.} A U-Net restores the clear target $x_0$ from the cloud-aware composite $x_1$. S: SAR fusion by channel cross-attention. T: per-pixel attention over date features, computed by a shared encoder from each date's image, cloud mask, SAR and offset to the target. N: NAFBlock. Vim: Vision Mamba. Percentages: cloud cover of each input. The composite network lacks the mask input, the date encoder, the T blocks and the target day of year.}
+  \Description{Block diagram. Three cloudy Sentinel-2 input dates feed a shared date encoder, which also reads each date's cloud mask, SAR and offset to the target, and a cloud-aware composite with its mask, from which the bridge state is formed. A U-Net of NAFBlocks, SAR fusion blocks fed by a four-scale SAR encoder, and temporal attention blocks at three scales, with a Vision Mamba bottleneck, outputs the clear target. The bridge time and the target day of year condition every NAFBlock.}
+  \label{fig:method}
+\end{figure*}
+
+
+\subsection{Problem Setup}
 For one location we observe $T{=}3$ input dates in time order.
-Date $k$ has a Sentinel-2 image $x^k\in[0,1]^{4\times H\times W}$ (10\,m bands B2, B3, B4, B8), a binary cloud mask $m^k$, a Sentinel-1 image $s^k\in[0,1]^{2\times H\times W}$ (VV, VH), a day of year $\mathrm{doy}^k$ and a signed offset $\Delta d^k$ from the target date, in years.
-The goal is the target image $x_0$, whose day of year is $\mathrm{doy}^\ast$.
+Date $k$ has a Sentinel-2 image $x^k\in[0,1]^{4\times H\times W}$ (the 10\,m blue, green, red and near-infrared bands B2, B3, B4, B8), a binary cloud mask $m^k$, a Sentinel-1 image $s^k\in[0,1]^{2\times H\times W}$ (VV and VH polarisations), a day of year $\mathrm{doy}^k$ and a signed offset $\Delta d^k$ from the target date, in years.
+The goal is to predict the target image $x_0$, whose day of year is $\mathrm{doy}^\ast$.
 As in UnCRtainTS, SAR comes only from the input dates.
 
-\subsection{Composite and bridge}
+\subsection{Base Network}
 \label{sec:bridge}
-\paragraph{Composite.}
-We merge the inputs into one image $x_1$.
-Starting from the mean, each pixel takes the value of the least cloudy date (by whole-image cover) in which it is clear.
-Pixels cloudy on all dates keep the mean and form the mask $M$.
-
-\paragraph{Bridge.}
-A network $f_\theta$ predicts $\hat x_0=f_\theta(x_t,t,c)$ from points on the path
+\label{sec:denoiser}
+We merge the inputs into one composite $x_1$.
+Starting from the mean, each pixel takes the value of the least cloudy date (by whole-image cover) in which it is clear, and pixels cloudy on all dates keep the mean and form the mask $M$.
+The base network is a SAR--optical U-Net in the style of DB-CR~\cite{hu2025dbcr} with 128\,M parameters (\cref{app:network}).
+It reads $x_1$ and the SAR of the three dates, fuses SAR features into the optical features by channel cross-attention (S in \cref{fig:method}) and predicts $\hat x_0$.
+We train it as a bridge without noise: the network also receives $t\sim\mathcal U[0.02,1]$ and the point
 \begin{equation}
-  x_t=(1-\alpha_t)\,x_0+\alpha_t\,x_1,\qquad \alpha_t=1-\cos(\pi t/2),
+  x_t=(1-\alpha_t)\,x_0+\alpha_t\,x_1,\qquad \alpha_t=1-\cos(\pi t/2).
   \label{eq:bridge}
 \end{equation}
-and from the conditioning $c$: the composite, SAR, $M$, the input series and $\mathrm{doy}^\ast$.
-This is the DB-CR bridge~\cite{hu2025dbcr} without noise, or the straight path of flow matching~\cite{lipman2023flow,liu2023rectified} with a cosine schedule.
-We train with $t\sim\mathcal U[0.02,1]$.
-Because $x_1$ is also an input, $x_0$ follows from $x_t$ by algebra for every $t<1$.
-Only draws near $t{=}1$ pose the task solved at test time.
-For sampling, we start at $x=x_1$ and iterate $x\leftarrow(1-r_n)\,\hat x_0+r_n\,x$ with $r_n=\alpha_{t_{n+1}}/\alpha_{t_n}$ on the grid $t_n=1-n/N$, returning the last $\hat x_0$, clipped to $[0,1]$, after $N{=}3$ steps.
-One, three and ten steps give 29.07, 29.10 and 28.83\dB (seed 42): at test time, the network trained on this bridge acts as a one-pass regressor.
-
-\subsection{Network}
-\label{sec:denoiser}
-The network is a four-level U-Net~\cite{ronneberger2015unet} built from NAFBlocks~\cite{chen2022nafnet}, with widths 64, 128, 256 and 512 and with 1, 1, 1 and 28 blocks per level.
-Its input concatenates $x_t$, $x_1$, the six SAR channels of the three dates and $M$.
-A conditioning embedding $e$, the sum of a sinusoidal embedding $\psi(t)$ of the bridge time and an embedding of the target day of year (\cref{sec:temporal}), shifts the features in every U-Net NAFBlock.
-
-A separate SAR encoder of the same shape, without time input, produces SAR features at the four resolutions.
-After each encoder level, a SAR fusion block (S) applies channel cross-attention as in DB-CR, with queries from the optical features and keys and values from the SAR features.
-The bottleneck applies two bidirectional Vision Mamba (Vim) blocks~\cite{zhu2024vim} and one NAFBlock.
-The decoder upsamples by pixel shuffle and uses one NAFBlock per level, and a $1{\times}1$ convolution outputs $\hat x_0$.
-This \emph{temporal network} has 129.4\,M parameters, of which the temporal branch and date conditioning account for 1.4\,M.
-The \emph{composite network} is the same architecture without the mask input, the temporal branch and the date conditioning.
+Because $x_1$ is also an input, $x_0$ follows from $x_t$ by algebra for every $t<1$, and only draws near $t{=}1$ pose the task solved at test time.
+At test time we start from $x_1$ and take three steps (\cref{app:network}).
+One, three and ten steps give 29.07, 29.10 and 28.83\dB (seed 42, \cref{tab:steps}), so the trained network acts as a one-pass regressor.
+We call this the \emph{composite network}.
+The \emph{temporal network} adds the mask $M$ as an input, a temporal branch and target-date conditioning, 1.4\,M parameters in all (\cref{sec:temporal}).
+Everything else is identical, so the composite network serves as a control for the temporal branch.
 
 % Table 2 is defined here, not in Sec. 5, so that it is read on page 4 and floats to the top of page 5.
 \begin{table*}[t]
   \centering
   \caption{\textbf{Comparison on SEN12MS-CR-TS} (B2, B3, B4, B8; $T{=}3$; 3{,}716 test patches).
   \emph{Mask}: cloud masks used, to build the composite or as input. \emph{Date}: target date used. \emph{Never obs.}: pixels cloudy in all inputs.
-  Our rows average two seeds, whose PSNRs differ by 0.08\dB (composite) and 0.28\dB (temporal), with seed 42 at its best-validation epoch.
+  Our rows average two seeds, with seed 42 at its best-validation epoch and seed 1 at epoch 100 (seed PSNRs differ by 0.08\dB for the composite and 0.28\dB for the temporal network); in the last two rows, seed 1 is also at its best-validation epoch (differences 0.48 and 1.16\dB; \cref{sec:setup}). $^\dagger$Also a term of our loss.
   Bold: best mean under our protocol (PSNR tests in \cref{tab:diffs}). \emph{Orig.\ sampling}: the target can be an input, and $\infty$ marks a mean made infinite by exact copies.}
   \label{tab:main}
   \footnotesize
@@ -57,19 +51,21 @@ The \emph{composite network} is the same architecture without the mask input, th
     \cmidrule(lr){5-11}\cmidrule(l){12-12}
     & & & & \multicolumn{3}{c}{PSNR$\uparrow$} & & & & & \\
     \cmidrule(lr){5-7}
-    Method & Params & Mask & Date & all & never obs. & observed & RMSE$\downarrow$ & SSIM$\uparrow$ & SAM$\downarrow$ & LPIPS$\downarrow$ & PSNR$\uparrow$ \\
+    Method & Params & Mask & Date & all & never obs. & observed & RMSE$\downarrow$ & SSIM$\uparrow$ & SAM$\downarrow$ & LPIPS$^\dagger\!\downarrow$ & PSNR$\uparrow$ \\
     \midrule
     \tableinput{../paper/tables/main.tex}
+    \midrule
+    \tableinput{../paper/tables/main_bestval.tex}
     \bottomrule
   \end{tabular}
 \end{table*}
 
-\subsection{Temporal fusion}
+\subsection{Temporal Fusion}
 \label{sec:temporal}
 \paragraph{Date encoder.}
-A shared encoder processes each date's $[x^k, m^k, s^k]$ (7 channels) with one NAFBlock at each of the three finest resolutions, and returns features $F^k_\ell$, $\ell\in\{0,1,2\}$.
+A shared encoder processes the 7-channel stack $[x^k, m^k, s^k]$ of each date with one NAFBlock at each of the three finest resolutions and returns features $F^k_\ell$, $\ell\in\{0,1,2\}$.
 Before each block it adds a projection of a date embedding $\phi(\Delta d^k,\mathrm{doy}^k,\mathrm{doy}^\ast)$.
-This is an MLP over sinusoids of $\Delta d^k$, with periods from two years to six days, and over the sine and cosine of the input and target days of year.
+The embedding $\phi$ is an MLP over sinusoids of $\Delta d^k$, with periods from two years to six days, and over the sine and cosine of the input and target days of year.
 
 \paragraph{Masked per-pixel attention.}
 At encoder levels $\ell\le2$, after SAR fusion, each pixel $p$ of the optical features $h$ attends over the dates:
@@ -90,10 +86,10 @@ Attention has one, two and four heads of width $d_h{=}64$ at the three levels.
 We initialise $W_O$, $\kappa^\varnothing$, $\nu^\varnothing$ and $W_e$ to zero, so that the temporal branch starts inactive, and train the whole network from scratch.
 
 \paragraph{Target-date conditioning.}
-We embed $\mathrm{doy}^\ast$ with sines and cosines of four harmonics and an MLP with zero-initialised output, and add the result to $\psi(t)$ to form $e$.
+We embed $\mathrm{doy}^\ast$ with sines and cosines of four harmonics and an MLP with zero-initialised output, and add the result to a sinusoidal embedding $\psi(t)$ of the bridge time to form $e$, which shifts the features in every NAFBlock of the U-Net.
 The target day of year also enters the date encoder through $\phi$.
 
-\subsection{Training objective}
+\subsection{Training Objective}
 \label{sec:loss}
 We weight the loss towards never-observed pixels, which must be inferred, so that the network does not learn merely to copy visible pixels:
 \begin{equation}
@@ -101,4 +97,4 @@ We weight the loss towards never-observed pixels, which must be inferred, so tha
   \label{eq:loss}
 \end{equation}
 over bands and pixels $\Omega$, with $\Gamma=\beta\tilde M+(1-\beta)(1-\tilde M)$, $\beta{=}0.8$, and $\tilde M$ the mask $M$ blurred by a Gaussian with $\sigma{=}3$ pixels.
-LPIPS~\cite{zhang2018lpips} uses the AlexNet backbone on bands B2, B3 and B4 fed as red, green and blue (the reverse of the evaluation order), scaled to $[-1,1]$, with $\lambda{=}0.1$.
+LPIPS~\cite{zhang2018lpips}, a learned perceptual distance, uses an AlexNet backbone fed with B2, B3 and B4 as red, green and blue (the reverse of the evaluation order in \cref{sec:setup}), scaled to $[-1,1]$; $\lambda{=}0.1$.

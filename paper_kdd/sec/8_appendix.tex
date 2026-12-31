@@ -1,0 +1,75 @@
+\appendix
+
+\section{Data and Preprocessing}
+\label{app:data}
+
+\paragraph{Source and splits.}
+We use the public SEN12MS-CR-TS release~\cite{ebel2022sen12mscrts}.
+It covers 53 ROIs in five regions (Africa, America, Asia East, Asia West and Europe), each with 30 co-registered Sentinel-1 GRD and Sentinel-2 Level-1C acquisitions from 2018, cut into $256{\times}256$ patches at 10\,m.
+We follow the UnCRtainTS split lists: 35 training ROIs, 5 validation ROIs and 13 test ROIs with 3{,}716 test patches (\cref{tab:roi}).
+The training directory also holds byte-identical copies of three test ROIs (\cref{sec:protocol}, property v), which we exclude from training.
+
+\paragraph{Preprocessing.}
+Sentinel-2 reflectances are clipped to $[0,10^4]$ and divided by $10^4$.
+Our networks read and predict B2, B3, B4 and B8, and the baselines read all 13 bands.
+Sentinel-1 VV and VH backscatter is clipped to $[-25,0]$\,dB and mapped linearly to $[0,1]$.
+We run s2cloudless~\cite{zupanc2017s2cloudless} once on every patch and date with the UnCRtainTS settings (threshold 0.4, averaging window 4, dilation 2) and store the binary mask and its mean, which is the date's cloud cover.
+The loaders select targets and inputs from these stored values.
+
+\paragraph{Frozen test dates.}
+For every test patch, the released manifest stores the target date, the three input dates and their offsets from the target, the gap to the nearest input, whether the target is among the inputs, the cloud cover of the target and of each input, the number of dates tied for least cloudy, and the fraction of never-observed pixels.
+It holds one set of rows for our protocol, which excludes the target from the inputs, and one for the original sampling.
+A second manifest holds the targets selected on the second processor of \cref{sec:protocol} (property iv).
+
+\paragraph{Derived quantities.}
+The temporal gap of a patch is the smallest absolute difference, in days, between the target date and an input date.
+A pixel is never observed if the cloud mask flags it on every input.
+An input counts as snowy if pixels that the cloud mask labels clear and whose normalised difference snow index from B3 and B11 exceeds 0.4, with B8 above 0.11, cover at least 5\% of the patch.
+PSNR on observed pixels is computed from the patch MSE and the MSE on never-observed pixels: with $f$ the never-observed fraction, $\mathrm{MSE}_{\text{obs}} = (\mathrm{MSE} - f\,\mathrm{MSE}_M)/(1-f)$.
+
+\paragraph{Statistics.}
+For a paired difference $d_i$ between two methods on patches $i$, let $S_r$ be the sum of $d_i$ over the patches of ROI $r$ and $N$ the number of patches.
+The test statistic is $|\sum_r S_r|/N$, the patch-weighted mean difference.
+Its null distribution is obtained exactly by flipping the signs of whole ROIs, $|\sum_r s_r S_r|/N$ for all $2^R$ sign vectors $s$ ($2^{13}{=}8{,}192$ for the full test set).
+The 95\% interval contains every shift $\delta$ for which the same test applied to $d_i-\delta$ gives $p\ge0.05$.
+We find its ends by a grid search between the smallest and largest ROI mean followed by bisection.
+With five or fewer ROIs the test cannot reach $p{<}0.05$, and we report the interval as infinite.
+
+\section{Additional Results}
+\label{app:results}
+
+\Cref{tab:steps} lists the results of the seed-42 temporal network for different numbers of sampling steps.
+One and three steps differ by less than 0.05\dB, and more steps lower PSNR.
+
+\Cref{tab:paste} tests a post-processing step that copies a pixel from the composite back into the prediction when the input date it came from is clear there and lies within $D$ days of the target.
+On validation, copying pixels from dates within 30 days raises PSNR by 3.5\dB, because 69\% of the validation pixels come from such dates.
+On test, where 24\% do, the same rule gains 0.2\dB, and copying from all dates costs 1.1\dB.
+This is the validation--test difference of \cref{sec:protocol} (property ii), and it is why we report the network output without copying.
+
+\begin{table}[h]
+  \caption{\textbf{Sampling steps} (seed-42 temporal network, our protocol). Last column: seed-1 network.}
+  \label{tab:steps}
+  \centering\small
+  \begin{tabular}{@{}rccccc@{}}
+    \toprule
+    Steps & PSNR$\uparrow$ & SSIM$\uparrow$ & SAM$\downarrow$ & LPIPS$\downarrow$ & PSNR (s1) \\
+    \midrule
+    \tableinput{../paper/tables/steps.tex}
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[h]
+  \caption{\textbf{Copying clear input pixels back} into the prediction of the temporal network when their date lies within $D$ days of the target (two-seed means, our protocol). Copied: share of pixels replaced.}
+  \label{tab:paste}
+  \centering\small
+  \begin{tabular}{@{}rcccc@{}}
+    \toprule
+    & \multicolumn{2}{c}{Validation} & \multicolumn{2}{c}{Test} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+    $D$ (days) & Copied & PSNR & Copied & PSNR \\
+    \midrule
+    \tableinput{../paper/tables/paste.tex}
+    \bottomrule
+  \end{tabular}
+\end{table}

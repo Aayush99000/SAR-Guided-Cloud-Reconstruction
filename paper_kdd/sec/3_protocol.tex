@@ -35,7 +35,7 @@ The cloud mask flags pixels in 10\% of the test targets, and over 1\% of the pat
 Excluding these 76 changes our main paired differences by at most 0.03\dB.
 
 \paragraph{The standard test sampling.}
-For evaluation, the reference loader of SEN12MS-CR-TS and its UnCRtainTS version~\cite{ebel2023uncrtaints} (\texttt{fixed\_sampler}, default input-cover range $[0,1]$) take the least cloudy acquisition of the year as the target and the first $T$ acquisitions as the inputs.
+For evaluation, the reference loader of SEN12MS-CR-TS and its UnCRtainTS version~\cite{ebel2023uncrtaints} (\texttt{fixed\_\allowbreak sampler}, default input-cover range $[0,1]$) take the least cloudy acquisition of the year as the target and the first $T$ acquisitions as the inputs.
 For training, UnCRtainTS takes the $T$ acquisitions adjacent to a clear target and excludes the target.
 Re-implementing it, we found six properties (\cref{tab:audit}): four change what is measured and two hinder reproduction.
 
@@ -61,7 +61,7 @@ Because s2cloudless also flags many snow pixels as cloud, the count rises to 1{,
 
 \emph{(iv) Tie-break.}
 On 85\% of test patches, several dates (a median of eight) have zero cloud cover.
-The sampler takes \texttt{argsort(coverage)[0]}, which a code comment describes as the earliest such date.
+The sampler takes \texttt{argsort(\allowbreak coverage)[0]}, which a code comment describes as the earliest such date.
 However, NumPy's default sort is not stable, and recent versions choose vectorised sort kernels by processor.
 The UnCRtainTS code pins NumPy 1.18, which predates them, but the benchmark's Docker image does not, and the released precomputed statistics store cloud cover, not dates, so the tie is broken again at every load.\footnote{Passing \texttt{kind="stable"} selects the earliest tied date, as documented. Our frozen targets, from our first runs on the E5-2680 v4, are the earliest tied date on 73\% of patches.}
 On an Intel Xeon E5-2680 v4 (with AVX2) and an E5-2680 v2 (without), both running NumPy 2.4.3, the same code selects a different target for 60\% of test patches.

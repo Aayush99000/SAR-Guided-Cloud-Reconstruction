@@ -5,6 +5,8 @@ About two thirds of the globe lies under cloud on a typical day~\cite{king2013cl
 Two other sources can fill these gaps.
 Sentinel-1 synthetic aperture radar (SAR)~\cite{torres2012sentinel1} penetrates cloud and records surface structure and moisture in speckled images, from which reflectance must be inferred.
 Optical images from other dates record reflectance directly, from a surface that may since have changed.
+Reconstructed images then enter phenology curves, crop maps and change detection as if they were observations, and an error on one date becomes an error in the derived product.
+Choosing a model for this use requires knowing which gaps it fills well, and benchmark scores help only if the test reflects those gaps.
 
 \begin{figure}[t]
   \centering
@@ -23,7 +25,7 @@ Optical images from other dates record reflectance directly, from a surface that
 U-TAE~\cite{garnot2021utae}, U-TILISE~\cite{stucker2023utilise} and UnCRtainTS~\cite{ebel2023uncrtaints} fuse a short series of cloudy acquisitions, optionally with SAR, and are benchmarked on SEN12MS-CR-TS~\cite{ebel2022sen12mscrts}.
 Single-date SAR--optical networks such as DSen2-CR~\cite{meraner2020dsen2cr} and DB-CR~\cite{hu2025dbcr} are larger and use more elaborate losses.
 They can take several dates merged into one cloud-aware composite, losing each pixel's date and its distance from the target.
-This paper asks what the benchmark measures and how such a network should use the individual dates.
+This paper asks what the benchmark measures, which gaps the individual dates help to fill, and how a network should use them.
 
 For the first question, we re-implemented the benchmark's test sampling (\cref{sec:protocol}).
 The inputs are always the first acquisitions of the year, the target can come from any month (\cref{fig:teaser}), and at default settings the sampler can give the model its own target, picks different targets on different processors, and often pairs snowy inputs with snow-free targets.
@@ -36,6 +38,6 @@ The attention is biased by each date's local clear fraction and includes a null 
 Our contributions are:
 \begin{itemize}
 \item We audit the SEN12MS-CR-TS test protocol, report six properties that change what it measures or hinder reproduction, and provide frozen test dates (\cref{sec:protocol}).
-\item We compare our networks with the released UnCRtainTS and U-TAE on identical samples, by temporal gap, never-observed area and snow, with ROI-level tests (\cref{sec:results}).
-\item We give a SAR--optical restoration network the individual dates through cloud-aware per-pixel attention and analyse which parts matter (\cref{sec:method,sec:ablation}).
+\item We compare our networks with the released UnCRtainTS and U-TAE on identical samples, by temporal gap, never-observed area and snow, with ROI-level tests, and find that the individual dates pay off mainly for targets in another season (\cref{sec:results}).
+\item We give a SAR--optical restoration network the individual dates through cloud-aware per-pixel attention and find that weighting the dates by their clear fraction does almost as well as the learned attention (\cref{sec:method,sec:ablation}).
 \end{itemize}

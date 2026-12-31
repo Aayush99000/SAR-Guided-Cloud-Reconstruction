@@ -1,0 +1,41 @@
+\section{Introduction}
+\label{sec:intro}
+
+About two thirds of the globe lies under cloud on a typical day~\cite{king2013clouds}, so Sentinel-2~\cite{drusch2012sentinel2}, which revisits each location every five days, often misses the dates that crop and forest monitoring need.
+Two other sources can fill these gaps.
+Sentinel-1 synthetic aperture radar (SAR)~\cite{torres2012sentinel1} penetrates cloud and records surface structure and moisture in speckled images, from which reflectance must be inferred.
+Optical images from other dates record reflectance directly, from a surface that may since have changed.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/teaser.pdf}
+  \caption{\textbf{Test sampling of SEN12MS-CR-TS} (3{,}716 patches). (a)~Month of the input and target acquisitions. (b)~Share of targets farther than a given number of days from every input, with the target excluded from the inputs. Dashed: 60 days.}
+  \label{fig:teaser}
+\end{figure}
+
+\begin{figure*}[t]
+  \centering
+  \input{../paper/figures/method}
+  \caption{\textbf{Overview of the temporal network.} A U-Net restores the clear target $x_0$ from the cloud-aware composite $x_1$. S: SAR fusion by channel cross-attention. T: per-pixel attention over date features, computed by a shared encoder from each date's image, cloud mask, SAR and offset to the target. N: NAFBlock. Vim: Vision Mamba. Percentages: cloud cover of each input.}
+  \label{fig:method}
+\end{figure*}
+
+U-TAE~\cite{garnot2021utae}, U-TILISE~\cite{stucker2023utilise} and UnCRtainTS~\cite{ebel2023uncrtaints} fuse a short series of cloudy acquisitions, optionally with SAR, and are benchmarked on SEN12MS-CR-TS~\cite{ebel2022sen12mscrts}.
+Single-date SAR--optical networks such as DSen2-CR~\cite{meraner2020dsen2cr} and DB-CR~\cite{hu2025dbcr} are larger and use more elaborate losses.
+They can take several dates merged into one cloud-aware composite, losing each pixel's date and its distance from the target.
+This paper asks what the benchmark measures and how such a network should use the individual dates.
+
+For the first question, we re-implemented the benchmark's test sampling (\cref{sec:protocol}).
+The inputs are always the first acquisitions of the year, the target can come from any month (\cref{fig:teaser}), and at default settings the sampler can give the model its own target, picks different targets on different processors, and often pairs snowy inputs with snow-free targets.
+We therefore evaluate on frozen test dates without the target, re-run the baselines, and report results by gap and snow, with tests over whole regions of interest (ROIs).
+
+For the second question, we add a temporal branch to a SAR--optical restoration network that sees only a composite, turning this \emph{composite network} into a \emph{temporal network} (\cref{fig:method}).
+A shared encoder reads each date with its cloud mask, SAR and offset from the target date, and per-pixel attention fuses the dates at three scales.
+The attention is biased by each date's local clear fraction and includes a null token for pixels that are cloudy on every date.
+
+Our contributions are:
+\begin{itemize}
+\item We audit the SEN12MS-CR-TS test protocol, report six properties that change what it measures or hinder reproduction, and provide frozen test dates (\cref{sec:protocol}).
+\item We compare our networks with the released UnCRtainTS and U-TAE on identical samples, by temporal gap, never-observed area and snow, with ROI-level tests (\cref{sec:results}).
+\item We give a SAR--optical restoration network the individual dates through cloud-aware per-pixel attention and analyse which parts matter (\cref{sec:method,sec:ablation}).
+\end{itemize}
